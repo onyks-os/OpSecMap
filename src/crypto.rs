@@ -411,7 +411,7 @@ mod tests {
     /// `docs/encrypted-format.md`. Regenerate it with
     /// `python3 tests/manual/libsodium.py vector`.
     mod libsodium_vector {
-        pub(super) const FILE: &[u8] = include_bytes!("../tests/fixtures/encrypted-v1.opsecmap");
+        pub(super) const FILE: &[u8] = include_bytes!("testdata/encrypted-v1.opsecmap");
         pub(super) const PASSWORD: &[u8] = b"correct horse battery staple";
         pub(super) const KEY_HEX: &str =
             "0d1a3c6523c8f06e4e0af9c515aa5b5448cfebd6838f2d52c3d8b6ef8ddc3c2e";

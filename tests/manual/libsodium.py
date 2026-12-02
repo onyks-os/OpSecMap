@@ -7,7 +7,7 @@ The script follows only docs/encrypted-format.md. It needs PyNaCl
 (``pip install pynacl``), which bundles libsodium.
 
     python3 tests/manual/libsodium.py vector
-        Writes tests/fixtures/encrypted-v1.opsecmap from fixed inputs and
+        Writes src/testdata/encrypted-v1.opsecmap from fixed inputs and
         prints the derived key. The Rust unit tests in src/crypto.rs must
         produce the same bytes.
 
@@ -44,7 +44,7 @@ PLAINTEXT = (
     b'      "label": "Test phone",\n      "coverage": "unknown"\n    }\n'
     b'  ],\n  "routes": []\n}'
 )
-VECTOR = Path(__file__).resolve().parent.parent / "fixtures" / "encrypted-v1.opsecmap"
+VECTOR = Path(__file__).resolve().parents[2] / "src" / "testdata" / "encrypted-v1.opsecmap"
 
 
 def derive_key(password: bytes, salt: bytes) -> bytes:

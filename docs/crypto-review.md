@@ -28,7 +28,7 @@ Each item names its evidence: a test run by `cargo test`, a property run by
 | libsodium decrypts a file written by `opsecmap save` to the same JSON that `export` writes. | `tests/manual/libsodium.py open`, last run 2026-11-25 |
 
 libsodium (through PyNaCl) shares no code with the RustCrypto crates. The test
-vector is `tests/fixtures/encrypted-v1.opsecmap`, written by
+vector is `src/testdata/encrypted-v1.opsecmap`, written by
 `python3 tests/manual/libsodium.py vector`; a change to the format, the
 parameters or the header makes the three unit tests fail.
 
