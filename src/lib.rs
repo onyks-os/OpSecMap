@@ -13,10 +13,12 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod crypto;
+mod layout;
 mod model;
 mod persistence;
 
 pub use crypto::{decrypt, encrypt, is_encrypted, CryptoError};
+pub use layout::{Edge, Node};
 pub use model::{
     create_resource, AccessEvidence, AccessOrigin, BlockedRoute, DependencyMap,
     DocumentationCoverage, Evaluation, EvaluationError, MapError, Resource, ResourceError,
