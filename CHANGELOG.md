@@ -67,6 +67,11 @@ tagged or published release yet.
 - ADR 0003, which plans a Tauri preview desktop app for testers and then an
   egui desktop app, and a how-to guide on hardening the computer that opens
   maps: disk encryption, swap, crash dumps and hardened_malloc.
+- A graph layout for the planned desktop apps. `layout` places every resource
+  and route of a map in layers and columns (`Layout`, `PlacedNode`), with
+  routes as nodes of their own between their prerequisites and their target
+  (`Node`, `Edge`). Every edge goes down except those that close a cycle,
+  which are marked as reversed, and the same map always gives the same layout.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

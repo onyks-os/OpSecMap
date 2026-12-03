@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 /// Stable identifier for an access or recovery route.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RouteId(String);
 
 impl RouteId {
