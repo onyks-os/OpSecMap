@@ -18,7 +18,7 @@ mod model;
 mod persistence;
 
 pub use crypto::{decrypt, encrypt, is_encrypted, CryptoError};
-pub use layout::{Edge, Node};
+pub use layout::{layout, Edge, Layout, Node, PlacedNode};
 pub use model::{
     create_resource, AccessEvidence, AccessOrigin, BlockedRoute, DependencyMap,
     DocumentationCoverage, Evaluation, EvaluationError, MapError, Resource, ResourceError,
