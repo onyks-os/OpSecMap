@@ -209,8 +209,10 @@ impl Layout {
 /// down except those that close a cycle.
 ///
 /// The steps are the graph, a topological order that reverses the edges
-/// closing a cycle, the layers, and finally the positions: within a layer,
-/// nodes take columns 0, 1, 2… in map order. The same map always gives the
+/// closing a cycle, the layers, and finally the positions. Within a layer,
+/// nodes first take columns 0, 1, 2… in map order; four reordering passes,
+/// alternately down and up, then move them to reduce crossings, and the
+/// ordering with the fewest crossings is kept. The same map always gives the
 /// same layout.
 #[must_use]
 pub fn layout(map: &DependencyMap) -> Layout {
@@ -218,21 +220,42 @@ pub fn layout(map: &DependencyMap) -> Layout {
     let mut edges = edges(map);
     let order = topological_order(&all, &mut edges);
     let layers = assign_layers(&order, &edges);
-    let mut placed_nodes = Vec::new();
+    let mut placed = HashMap::new();
     // The first free position of each layer.
     let mut next = HashMap::new();
-    for node in all {
-        let layer = layers[&node];
+    for node in &all {
+        let layer = layers[node];
         let counter = next.entry(layer).or_insert(0);
         let position = *counter;
         *counter += 1;
+        placed.insert(node.clone(), (layer, position));
+    }
+
+    // A pass can add crossings, so keep the best ordering, not the last.
+    let mut best = placed.clone();
+    let mut best_crossings = crossings(&placed, &edges);
+    let mut downward = true;
+    for _ in 0..4 {
+        reorder(&mut placed, &edges, downward);
+        let current = crossings(&placed, &edges);
+        if current < best_crossings {
+            best.clone_from(&placed);
+            best_crossings = current;
+        }
+        downward = !downward;
+    }
+
+    let mut placed_nodes = Vec::new();
+    for node in &all {
+        let (layer, position) = best[node];
         let placed_node = PlacedNode {
-            node,
+            node: node.clone(),
             layer,
             position,
         };
         placed_nodes.push(placed_node);
     }
+
     Layout {
         nodes: placed_nodes,
         edges,
@@ -266,10 +289,114 @@ fn assign_layers(order: &[Node], edges: &[Edge]) -> HashMap<Node, usize> {
     map
 }
 
+/// Counts the pairs of edges that cross between two adjacent layers.
+///
+/// Two edges between the same two layers cross when their upper ends are in
+/// one order and their lower ends in the other. Edges sharing an end never
+/// cross. Edges that skip a layer are not counted: a simplification, since
+/// they are drawn through the layers in between.
+fn crossings(placed: &HashMap<Node, (usize, usize)>, edges: &[Edge]) -> usize {
+    let mut segments = Vec::new();
+    for edge in edges {
+        let first = placed[&edge.from];
+        let second = placed[&edge.to];
+        let (high, low) = if first < second {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        if low.0 != high.0 + 1 {
+            continue;
+        }
+        // Upper layer, upper position, lower position.
+        segments.push((high.0, high.1, low.1));
+    }
+    let mut count = 0;
+    for i in 0..segments.len() {
+        for j in i + 1..segments.len() {
+            let (layer_i, top_i, bottom_i) = segments[i];
+            let (layer_j, top_j, bottom_j) = segments[j];
+            if layer_i == layer_j
+                && ((top_i < top_j && bottom_i > bottom_j)
+                    || (top_i > top_j && bottom_i < bottom_j))
+            {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// Moves the nodes of each layer under (or over) the nodes they connect to.
+///
+/// Going `downward`, layers 1, 2, … are visited in turn and each node's
+/// neighbours are in the layer above; going up, the layers are visited from
+/// the second last to the first and the neighbours are below. A node's
+/// barycenter is the mean position of its neighbours, or its own position
+/// without any; the layer is sorted by barycenter, ties by current position,
+/// so the result does not depend on the hash map's order. Each layer uses the
+/// positions just given to the previous one.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "positions are far below 2^52, where f64 is exact"
+)]
+fn reorder(placed: &mut HashMap<Node, (usize, usize)>, edges: &[Edge], downward: bool) {
+    let mut count = 0;
+    for &(layer, _) in placed.values() {
+        if layer + 1 > count {
+            count = layer + 1;
+        }
+    }
+
+    let layers: Vec<usize> = if downward {
+        (1..count).collect()
+    } else {
+        (0..count.saturating_sub(1)).rev().collect()
+    };
+
+    for layer in layers {
+        let neighbour_layer = if downward { layer - 1 } else { layer + 1 };
+        let mut order = Vec::new();
+        for (node, &(node_layer, position)) in placed.iter() {
+            let mut neighbours: usize = 0;
+            let mut sum = 0;
+            if node_layer != layer {
+                continue;
+            }
+            for edge in edges {
+                let other = if edge.from == *node {
+                    &edge.to
+                } else if edge.to == *node {
+                    &edge.from
+                } else {
+                    continue;
+                };
+                let (other_layer, other_position) = placed[other];
+                if other_layer == neighbour_layer {
+                    sum += other_position;
+                    neighbours += 1;
+                }
+            }
+            let balance = if neighbours == 0 {
+                position as f64
+            } else {
+                sum as f64 / neighbours as f64
+            };
+            order.push((node.clone(), balance, position));
+        }
+        order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
+        for (new_position, (node, _, _)) in order.into_iter().enumerate() {
+            placed.insert(node, (layer, new_position));
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{edges, layout, nodes, topological_order, Edge, Layout, Node, PlacedNode};
+    use super::{
+        crossings, edges, layout, nodes, reorder, topological_order, Edge, Layout, Node, PlacedNode,
+    };
     use crate::{create_resource, DependencyMap, ResourceId, Route, RouteId};
     use proptest::prelude::*;
     use std::collections::{HashMap, HashSet};
@@ -492,8 +619,11 @@ mod tests {
             per_layer.entry(p.layer).or_default().push(p.position);
         }
         for (layer, positions) in &per_layer {
+            // Reordering moves nodes, so positions need not follow map order.
+            let mut sorted = positions.clone();
+            sorted.sort_unstable();
             let expected: Vec<usize> = (0..positions.len()).collect();
-            assert_eq!(positions, &expected, "positions of layer {layer}");
+            assert_eq!(sorted, expected, "positions of layer {layer}");
         }
         let layers: HashSet<usize> = per_layer.keys().copied().collect();
         assert_eq!(
@@ -582,7 +712,110 @@ mod tests {
         assert_eq!(layout.layer_count(), 1);
     }
 
+    /// The example of the plan: A and B lead to Y, C to X, but X is left of Y.
+    fn crossed() -> (HashMap<Node, (usize, usize)>, Vec<Edge>) {
+        let edge = |from: &str, to: &str| Edge {
+            from: resource(from),
+            to: resource(to),
+            reversed: false,
+        };
+        let placed = HashMap::from([
+            (resource("a"), (0, 0)),
+            (resource("b"), (0, 1)),
+            (resource("c"), (0, 2)),
+            (resource("x"), (1, 0)),
+            (resource("y"), (1, 1)),
+        ]);
+        (placed, vec![edge("a", "y"), edge("b", "y"), edge("c", "x")])
+    }
+
+    #[test]
+    fn crossings_count_pairs_in_opposite_order_but_not_shared_ends() {
+        let (mut placed, edges) = crossed();
+        // c → x crosses a → y and b → y; a → y and b → y share y.
+        assert_eq!(crossings(&placed, &edges), 2);
+
+        placed.insert(resource("x"), (1, 1));
+        placed.insert(resource("y"), (1, 0));
+        assert_eq!(crossings(&placed, &edges), 0);
+    }
+
+    #[test]
+    fn crossings_ignore_edges_that_skip_a_layer() {
+        let (mut placed, edges) = crossed();
+        placed.insert(resource("x"), (2, 0));
+
+        assert_eq!(crossings(&placed, &edges), 0);
+    }
+
+    #[test]
+    fn reorder_moves_each_node_to_the_mean_position_of_its_neighbours() {
+        let (mut placed, edges) = crossed();
+        // Downward: y has a and b above, mean 0.5; x has c, mean 2.0.
+        reorder(&mut placed, &edges, true);
+
+        assert_eq!(placed[&resource("y")], (1, 0));
+        assert_eq!(placed[&resource("x")], (1, 1));
+        assert_eq!(placed[&resource("c")], (0, 2), "the first layer stays");
+        assert_eq!(crossings(&placed, &edges), 0);
+    }
+
+    #[test]
+    fn layout_reorders_nodes_to_remove_crossings() {
+        // In map order x-route is left of y-route, under a and b instead of c.
+        let map = map(
+            &["a", "b", "c", "x", "y"],
+            &[("x-route", "x", &["c"]), ("y-route", "y", &["a", "b"])],
+        );
+        let layout = layout(&map);
+
+        assert_valid_layout(&map, &layout);
+        assert_eq!(crossings_in_map_order(&layout), 2);
+        assert_eq!(crossings_of(&layout), 0);
+        assert_eq!(
+            layout.nodes(),
+            [
+                placed(resource("a"), 0, 0),
+                placed(resource("b"), 0, 1),
+                placed(resource("c"), 0, 2),
+                placed(resource("x"), 2, 1),
+                placed(resource("y"), 2, 0),
+                placed(route("x-route"), 1, 1),
+                placed(route("y-route"), 1, 0),
+            ]
+        );
+    }
+
+    /// The crossings of the layout as computed.
+    fn crossings_of(layout: &Layout) -> usize {
+        let placed = layout
+            .nodes()
+            .iter()
+            .map(|p| (p.node.clone(), (p.layer, p.position)))
+            .collect();
+        crossings(&placed, layout.edges())
+    }
+
+    /// The crossings with the same layers but positions in map order, as
+    /// before reordering.
+    fn crossings_in_map_order(layout: &Layout) -> usize {
+        let mut next = HashMap::new();
+        let mut placed = HashMap::new();
+        for p in layout.nodes() {
+            let counter = next.entry(p.layer).or_insert(0);
+            placed.insert(p.node.clone(), (p.layer, *counter));
+            *counter += 1;
+        }
+        crossings(&placed, layout.edges())
+    }
+
     proptest! {
+        #[test]
+        fn reordering_never_adds_crossings(map in any_map()) {
+            let layout = layout(&map);
+            prop_assert!(crossings_of(&layout) <= crossings_in_map_order(&layout));
+        }
+
         #[test]
         fn any_map_gets_a_valid_and_repeatable_layout(map in any_map()) {
             let first = layout(&map);

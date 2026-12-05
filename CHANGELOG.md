@@ -71,7 +71,9 @@ tagged or published release yet.
   and route of a map in layers and columns (`Layout`, `PlacedNode`), with
   routes as nodes of their own between their prerequisites and their target
   (`Node`, `Edge`). Every edge goes down except those that close a cycle,
-  which are marked as reversed, and the same map always gives the same layout.
+  which are marked as reversed. Within each layer nodes are reordered by the
+  mean position of their neighbours to reduce crossing edges, and the same map
+  always gives the same layout.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.
