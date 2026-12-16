@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 The preview's only page. Every value comes from the Rust commands; this file
 only shows them and sends back what the user does (ADR 0003). Text is shown
-with {…}, which escapes it, never with {@html}: a map's labels are untrusted.
+with {…}, which escapes it, never as raw HTML: a map's labels are untrusted.
 -->
 <script>
   import { invoke } from "@tauri-apps/api/core";

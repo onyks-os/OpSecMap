@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 The map as a graph, drawn from the library's layout. It is a picture only:
 every fact in it is also in the tables, which work from the keyboard.
-Text is placed with {…}, which escapes it; never with {@html}.
+Text is placed with {…}, which escapes it; never as raw HTML.
 -->
 <script>
   import { placeGraph, shorten, size, STATUS } from "./graph.js";

@@ -116,10 +116,11 @@ test("a label that looks like HTML is drawn as text", async () => {
   }
 });
 
+// Component comments say "raw HTML" so that this plain search has no exceptions.
 test("no component inserts raw HTML", async () => {
   const files = await readdir(SOURCE, { recursive: true });
   for (const file of files.filter((name) => name.endsWith(".svelte"))) {
     const source = await readFile(new URL(file, SOURCE), "utf8");
-    assert.ok(!/\{@html/.test(source.replace(/<!--[\s\S]*?-->/g, "")), file);
+    assert.ok(!source.includes("{@html"), file);
   }
 });
