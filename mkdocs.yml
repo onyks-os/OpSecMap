@@ -81,6 +81,7 @@ nav:
   - How-To Guides:
       - Overview: how-to/index.md
       - Harden your computer: how-to/harden-your-computer.md
+      - Try the desktop preview: how-to/try-the-desktop-preview.md
   - Explanation:
       - Architecture: explanation/architecture.md
   - Reference:

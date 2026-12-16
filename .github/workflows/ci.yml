@@ -147,7 +147,17 @@ jobs:
           npm run build
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: |
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build the app
-        run: npm run tauri build -- --no-bundle
+      - name: Build the app and its Debian package
+        run: npm run tauri build -- --bundles deb
+
+      - name: Upload the package for testers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opsecmap-preview-linux
+          path: desktop/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 30

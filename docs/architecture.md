@@ -313,7 +313,7 @@ accuracy of user-supplied recovery procedures.
 
 | Area | Current position |
 | :--- | :--- |
-| Graphical interface | Decided in [ADR 0003](decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md): a Tauri preview for testers, then an egui app; both must preserve route grouping, explanations and textual accessibility. The preview's skeleton is in `desktop/`; the library computes the graph layout |
+| Graphical interface | Decided in [ADR 0003](decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md): a Tauri preview for testers, then an egui app; both must preserve route grouping, explanations and textual accessibility. The preview is in `desktop/` and draws the layout the library computes; the egui app is next |
 | Browser deployment | Not planned: a browser profile is shared with every website (ADR 0003) |
 | Data restoration | Separate future analysis of backup contents, freshness and restore requirements |
 | Compromise | Separate future analysis of attacker capabilities and confidentiality consequences |

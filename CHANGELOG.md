@@ -90,6 +90,19 @@ tagged or published release yet.
   evaluated. Every command validates with the library and returns the whole
   map with its layout, or the library's error message; statuses come from
   `Evaluation::status`, so the app and the CLI give the same answer.
+- Opening, saving and exporting maps in the desktop preview. The native file
+  dialogs run in Rust, so the web view never sees a path or a file's bytes; an
+  encrypted file waits in Rust until its password arrives, and passwords are
+  moved into buffers cleared on drop as soon as they leave the web view. Files
+  are the same as the CLI's, in both directions.
+- The desktop preview's interface: the map drawn as a graph from the library's
+  layout, with routes as their own nodes so that prerequisites needed together
+  and alternative routes stay visible; tables that hold the same information
+  and work from the keyboard; statuses with an icon and a text, never color
+  alone. Frontend tests check the drawing and that a label written as HTML is
+  shown as text.
+- A Debian package of the preview, built by CI for testers, the guide
+  "Try the desktop preview", and an issue form for preview feedback.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.
