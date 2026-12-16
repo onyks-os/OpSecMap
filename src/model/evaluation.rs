@@ -50,6 +50,21 @@ impl AccessEvidence {
     }
 }
 
+/// Access status of a resource in an evaluation and scenario.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceStatus<'a> {
+    /// The scenario excludes this resource from access.
+    Excluded,
+    /// The scenario declares this resource available at the start.
+    AvailableAtStart,
+    /// A route established access to this resource.
+    AccessibleVia(&'a RouteId),
+    /// No route reaches this resource and its documentation is complete.
+    NotAccessible,
+    /// No route reaches this resource and its documentation is incomplete or unknown.
+    Undetermined,
+}
+
 /// The evidence collected for a single map and scenario evaluation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evaluation {
@@ -230,6 +245,36 @@ impl Evaluation {
             .find(|i| &i.0 == id)
             .map(|tuple| tuple.1)
     }
+
+    /// Returns the access status of `id` for `scenario`.
+    ///
+    /// The order of the checks is the presentation rule: an exclusion is
+    /// imposed by the scenario, proven access wins over coverage, and coverage
+    /// only qualifies a resource without any access evidence. An ID outside
+    /// the map is [`ResourceStatus::Undetermined`].
+    ///
+    /// `scenario` should be the one this evaluation was computed with. The
+    /// result borrows only from the evaluation, through the route it names.
+    #[must_use]
+    pub fn status<'a>(&'a self, scenario: &Scenario, id: &ResourceId) -> ResourceStatus<'a> {
+        if scenario.is_excluded(id) {
+            return ResourceStatus::Excluded;
+        }
+        if let Some(evidence) = self.evidence_for(id) {
+            match evidence.origin() {
+                AccessOrigin::Initial => ResourceStatus::AvailableAtStart,
+                AccessOrigin::Derived { route } => ResourceStatus::AccessibleVia(route),
+            }
+        } else {
+            match self.coverage_for(id) {
+                Some(DocumentationCoverage::Complete) => ResourceStatus::NotAccessible,
+                // None: the ID is not in the evaluated map.
+                Some(DocumentationCoverage::Unknown | DocumentationCoverage::Incomplete) | None => {
+                    ResourceStatus::Undetermined
+                }
+            }
+        }
+    }
 }
 
 /// References to resources absent from the dependency map.
@@ -307,7 +352,7 @@ impl BlockedRoute {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{AccessEvidence, AccessOrigin, Evaluation, EvaluationError};
+    use super::{AccessEvidence, AccessOrigin, Evaluation, EvaluationError, ResourceStatus};
     use crate::model::{
         DependencyMap, DocumentationCoverage, Resource, ResourceId, Route, RouteId, Scenario,
     };
@@ -910,6 +955,47 @@ mod tests {
         assert_eq!(
             evaluation.coverage_for(&id("email")),
             Some(DocumentationCoverage::Incomplete)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn status_gives_each_resource_its_status_in_presentation_order() -> Result<(), &'static str> {
+        let mut map = map_with_ids(&["recovery-sheet", "phone", "email", "bank", "laptop"]);
+        add_route(&mut map, "email-reset", "email", &["recovery-sheet"]);
+        // Phone is excluded although the recovery sheet could reach it.
+        add_route(&mut map, "phone-swap", "phone", &["recovery-sheet"]);
+        map.set_coverage(&id("bank"), DocumentationCoverage::Complete)
+            .map_err(|_| "coverage update failed")?;
+        map.set_coverage(&id("laptop"), DocumentationCoverage::Incomplete)
+            .map_err(|_| "coverage update failed")?;
+        let scenario = scenario(&["recovery-sheet"], &["phone"])?;
+
+        let evaluation = Evaluation::evaluate(&map, &scenario).map_err(|_| "evaluation failed")?;
+        let status = |value: &str| evaluation.status(&scenario, &id(value));
+
+        assert_eq!(status("phone"), ResourceStatus::Excluded);
+        assert_eq!(status("recovery-sheet"), ResourceStatus::AvailableAtStart);
+        let email_reset = route_id("email-reset");
+        assert_eq!(status("email"), ResourceStatus::AccessibleVia(&email_reset));
+        assert_eq!(status("bank"), ResourceStatus::NotAccessible);
+        assert_eq!(status("laptop"), ResourceStatus::Undetermined);
+        assert_eq!(status("missing"), ResourceStatus::Undetermined);
+        Ok(())
+    }
+
+    #[test]
+    fn status_of_an_excluded_resource_ignores_its_complete_coverage() -> Result<(), &'static str> {
+        let mut map = map_with_resources();
+        map.set_coverage(&id("phone"), DocumentationCoverage::Complete)
+            .map_err(|_| "coverage update failed")?;
+        let scenario = scenario(&[], &["phone"])?;
+
+        let evaluation = Evaluation::evaluate(&map, &scenario).map_err(|_| "evaluation failed")?;
+
+        assert_eq!(
+            evaluation.status(&scenario, &id("phone")),
+            ResourceStatus::Excluded
         );
         Ok(())
     }

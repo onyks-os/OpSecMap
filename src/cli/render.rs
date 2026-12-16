@@ -4,8 +4,7 @@
 //! Text rendering of evaluation results. Every function returns text; none prints.
 
 use opsecmap::{
-    AccessOrigin, BlockedRoute, DependencyMap, DocumentationCoverage, Evaluation, Resource,
-    ResourceId, Scenario,
+    BlockedRoute, DependencyMap, Evaluation, Resource, ResourceId, ResourceStatus, Scenario,
 };
 
 /// Summarizes the scenario's assumptions, such as
@@ -29,33 +28,23 @@ fn id_list(ids: &[ResourceId]) -> String {
         .join(", ")
 }
 
-/// Describes one resource with the access status recorded by the evaluation.
-///
-/// The order of the checks is the presentation rule: an exclusion is imposed
-/// by the scenario, proven access wins over coverage, and coverage only
-/// qualifies a resource without any access evidence.
+/// Describes one resource with its access status, as decided by
+/// [`Evaluation::status`].
 pub(crate) fn resource_status_line(
     resource: &Resource,
     evaluation: &Evaluation,
     scenario: &Scenario,
 ) -> String {
     let id = resource.id();
-    let status = if scenario.is_excluded(id) {
-        "excluded by the scenario".to_string()
-    } else if let Some(evidence) = evaluation.evidence_for(id) {
-        match evidence.origin() {
-            AccessOrigin::Initial => "available at start".to_string(),
-            AccessOrigin::Derived { route } => format!("accessible via {}", route.as_str()),
+    let status = match evaluation.status(scenario, id) {
+        ResourceStatus::Excluded => "excluded by the scenario".to_string(),
+        ResourceStatus::AvailableAtStart => "available at start".to_string(),
+        ResourceStatus::AccessibleVia(route) => format!("accessible via {}", route.as_str()),
+        ResourceStatus::NotAccessible => {
+            "not accessible with the documented procedures".to_string()
         }
-    } else {
-        match evaluation.coverage_for(id) {
-            Some(DocumentationCoverage::Complete) => {
-                "not accessible with the documented procedures".to_string()
-            }
-            // None cannot occur for a resource taken from the evaluated map.
-            Some(DocumentationCoverage::Unknown | DocumentationCoverage::Incomplete) | None => {
-                "undetermined: documentation incomplete or not declared".to_string()
-            }
+        ResourceStatus::Undetermined => {
+            "undetermined: documentation incomplete or not declared".to_string()
         }
     };
     format!("{} ({}): {status}", id.as_str(), resource.label())

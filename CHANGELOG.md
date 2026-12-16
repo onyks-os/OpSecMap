@@ -74,6 +74,9 @@ tagged or published release yet.
   which are marked as reversed. Within each layer nodes are reordered by the
   mean position of their neighbours to reduce crossing edges, and the same map
   always gives the same layout.
+- `Evaluation::status`, which gives a resource's `ResourceStatus` (excluded,
+  available at start, accessible via a route, not accessible, or
+  undetermined), so every frontend shows the same status as the CLI.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

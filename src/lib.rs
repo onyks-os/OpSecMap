@@ -22,7 +22,7 @@ pub use layout::{layout, Edge, Layout, Node, PlacedNode};
 pub use model::{
     create_resource, AccessEvidence, AccessOrigin, BlockedRoute, DependencyMap,
     DocumentationCoverage, Evaluation, EvaluationError, MapError, Resource, ResourceError,
-    ResourceId, Route, RouteError, RouteId, Scenario, ScenarioError,
+    ResourceId, ResourceStatus, Route, RouteError, RouteId, Scenario, ScenarioError,
 };
 pub use persistence::{from_json, to_json, MapFileError};
 
