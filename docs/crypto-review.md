@@ -12,7 +12,7 @@ It is the project's own review, **not an independent audit**: it records what
 was checked and how, so that an auditor can start from it.
 
 The code under review is `src/crypto.rs` (format and cryptography),
-`src/cli/password.rs` (password entry), `src/cli/storage.rs` (files) and the
+`src/cli/password.rs` (password entry), `src/storage.rs` (files) and the
 `save`, `export` and `open` commands in `src/cli/session.rs`.
 
 Each item names its evidence: a test run by `cargo test`, a property run by

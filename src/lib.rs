@@ -5,7 +5,9 @@
 //!
 //! In-memory model and evaluator for account access dependencies. The library
 //! records reachable resources, their access origins, and missing prerequisites
-//! for blocked routes. The binary reads map commands from standard input.
+//! for blocked routes. It also encrypts maps and reads and writes map files, so
+//! every frontend shares the same rules. The binary reads map commands from
+//! standard input.
 //!
 //! The public API is still evolving during early development.
 
@@ -16,6 +18,7 @@ mod crypto;
 mod layout;
 mod model;
 mod persistence;
+mod storage;
 
 pub use crypto::{decrypt, encrypt, is_encrypted, CryptoError};
 pub use layout::{layout, Edge, Layout, Node, PlacedNode};
@@ -25,6 +28,9 @@ pub use model::{
     ResourceId, ResourceStatus, Route, RouteError, RouteId, Scenario, ScenarioError,
 };
 pub use persistence::{from_json, to_json, MapFileError};
+pub use storage::{
+    check_writable, into_text, read_map_file, write_map_file, StorageError, MAX_FILE_BYTES,
+};
 
 #[cfg(test)]
 mod tests {

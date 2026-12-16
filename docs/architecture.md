@@ -79,7 +79,7 @@ flowchart TD
 | Validation | Referential integrity, structural constraints and scenario consistency |
 | Evaluator | Deterministic calculation of accessible resources and supporting evidence |
 | Presentation | User interaction, diagnostics and rendering of evaluation results |
-| Persistence | Versioned JSON serialization and password-based encryption in the library; file, terminal and password I/O in the CLI |
+| Persistence | Versioned JSON serialization, password-based encryption and map file reading and writing in the library; terminal and password I/O in each frontend |
 
 Domain validation and evaluation are independent of terminal I/O and filesystem
 operations. Presentation layers consume structured results rather than reimplement

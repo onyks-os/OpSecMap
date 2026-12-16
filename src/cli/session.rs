@@ -6,18 +6,17 @@
 use std::fmt;
 
 use opsecmap::{
-    decrypt, encrypt, from_json, is_encrypted, to_json, CryptoError, DependencyMap,
-    DocumentationCoverage, Evaluation, EvaluationError, MapError, MapFileError, Resource,
-    ResourceError, ResourceId, Route, RouteError, Scenario, ScenarioError,
+    check_writable, decrypt, encrypt, from_json, into_text, is_encrypted, read_map_file, to_json,
+    write_map_file, CryptoError, DependencyMap, DocumentationCoverage, Evaluation, EvaluationError,
+    MapError, MapFileError, Resource, ResourceError, ResourceId, Route, RouteError, Scenario,
+    ScenarioError, StorageError,
 };
 use zeroize::Zeroizing;
 
 use crate::cli::password::{read_new_password, read_password, PasswordError};
-use crate::cli::storage::{into_text, StorageError};
 
 use super::command::{coverage_keyword, Command, HELP};
 use super::render;
-use super::storage::{check_writable, read_map_file, write_map_file};
 
 /// The map built by the commands of one run.
 #[derive(Debug, Default)]

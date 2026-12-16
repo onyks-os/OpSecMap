@@ -77,6 +77,10 @@ tagged or published release yet.
 - `Evaluation::status`, which gives a resource's `ResourceStatus` (excluded,
   available at start, accessible via a route, not accessible, or
   undetermined), so every frontend shows the same status as the CLI.
+- Map file reading and writing in the library (`read_map_file`,
+  `write_map_file`, `check_writable`, `into_text`, `StorageError`,
+  `MAX_FILE_BYTES`), moved from the CLI so every frontend shares the 1 MiB
+  limit and the atomic write.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.
