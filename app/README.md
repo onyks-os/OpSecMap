@@ -14,10 +14,32 @@ reviewed, use fictional maps.
 
 | Path | Contents |
 | :--- | :--- |
-| `src/main.rs` | Starts the window. |
+| `src/main.rs` | Starts the window, turns off core dumps, and installs an allocator that clears memory when it is freed. |
 | `src/editor.rs` | The map, the scenario's roles, the layout and the evaluation; every change goes through the library. Tested without a window. |
 | `src/panels.rs` | The warning, tables, forms, scenario and result as text: everything the graph shows, usable from the keyboard. |
+| `src/graph.rs` | The graph: the library's layout turned into pixels and drawn; a click on a resource changes its role in the scenario. |
+| `src/files.rs` | The File menu: new, open, save encrypted, export as plain JSON, with the CLI's checks. |
+| `src/secret.rs` | `SecretText`, the password field's buffer: fixed size, never moved, cleared on drop. |
 | `Cargo.toml` | The crate `opsecmap-app`, with its own `Cargo.lock`, outside the library's. |
+
+## Memory
+
+The app keeps passwords and decrypted maps out of memory once it is done with
+them, as far as a program can on its own:
+
+- passwords are typed into `SecretText`, whose buffer never grows or moves, so
+  no old copy is left behind, and is cleared when the dialog closes;
+- egui's own state for the password fields, including its undo history, is
+  dropped when the dialog closes;
+- every block of memory is cleared when it is freed (`zeroizing-alloc`), which
+  covers the short-lived copies made by egui, `serde_json` and the file
+  dialogs;
+- on Linux, core dumps are off from the start (`PR_SET_DUMPABLE`), which also
+  stops other programs of the same user from reading the app's memory without
+  root.
+
+It does not clear data still in use, the stack or CPU registers, and it does
+not keep memory out of swap: see the guide on hardening the computer.
 
 ## Run it
 

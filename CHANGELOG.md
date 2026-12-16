@@ -107,6 +107,16 @@ tagged or published release yet.
   library with tables and forms, a scenario chosen per resource, and the
   result as text with an icon for each status. It has its own lock file and
   CI job; eframe uses the OpenGL backend and cannot open URLs.
+- The egui app's graph, drawn from the library's layout: routes are their own
+  nodes, a dashed arrow closes a cycle, every status has an icon and a text,
+  and a click on a resource changes its role in the scenario.
+- The egui app's File menu: open, save encrypted and export, with the same
+  files and checks as the CLI, and a warning before unsaved changes are lost.
+- Password fields in the egui app built on `SecretText`, a buffer that never
+  moves and is cleared when the dialog closes, together with egui's own state
+  for the field.
+- In the egui app, an allocator that clears memory when it is freed, and core
+  dumps turned off at start on Linux.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

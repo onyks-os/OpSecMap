@@ -24,7 +24,10 @@ of the following is a dependency of the library, the CLI or the preview.
 | :--- | :--- | :--- | :--- |
 | Runtime crate | `eframe` | `0.38`, features `accesskit`, `clipboard`, `default_fonts`, `glow`, `wayland`, `x11` | Window, input, OpenGL drawing and egui itself; AccessKit exposes the widgets to screen readers. |
 | Runtime crate | `opsecmap` | path `..` | The library: every rule and computation. |
+| Runtime crate | `rfd` | `0.18` | The system's file dialogs for open, save and export: the XDG desktop portal on Linux. |
+| Runtime crate | `rustix` | `1`, features `std`, `process` | Turns off core dumps at start on Linux (`PR_SET_DUMPABLE`); already in eframe's tree. |
 | Runtime crate | `zeroize` | `1` | Clears passwords and decrypted maps; already in the library's tree. |
+| Runtime crate | `zeroizing-alloc` | `0.1` | Global allocator, from 1Password, that clears every block when it is freed. No dependencies. |
 | System libraries | OpenGL, xkbcommon, Wayland or X11 | Linux | Loaded at run time by the window. |
 | Build toolchain | Rust 1.95 or later | `app/Cargo.toml` | egui 0.38 needs Rust 1.95. |
 

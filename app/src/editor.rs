@@ -28,7 +28,6 @@ pub enum Role {
 }
 
 impl Role {
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// The role a click moves to: not assumed, then initial, then excluded,
     /// then back to not assumed.
     #[must_use]
@@ -87,7 +86,6 @@ impl Editor {
         &self.map
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     #[must_use]
     pub fn layout(&self) -> &Layout {
         &self.layout
@@ -118,26 +116,22 @@ impl Editor {
         self.error.as_deref()
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// The map changed since it was opened, saved or created.
     #[must_use]
     pub fn changed(&self) -> bool {
         self.changed
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// Records that the map was saved, as it is now.
     pub fn mark_saved(&mut self) {
         self.changed = false;
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// Replaces the map with an opened one, and clears the scenario.
     pub fn replace_map(&mut self, map: DependencyMap) {
         *self = Editor::with_map(map);
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// Shows `message` as the current error, for failures outside the map
     /// such as a file that cannot be read.
     pub fn report(&mut self, message: String) {
@@ -201,7 +195,6 @@ impl Editor {
         self.refresh();
     }
 
-    #[allow(dead_code, reason = "used in the later steps, I3 to I7")]
     /// Moves `id` to its next role, as a click on its node does.
     pub fn cycle_role(&mut self, id: &ResourceId) {
         self.set_role(id, self.role(id).next());

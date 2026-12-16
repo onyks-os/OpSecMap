@@ -30,7 +30,8 @@ memory to disk, so use it only with an encrypted disk, or disable it.
 If the program crashes, the system can save its memory, including an open map,
 to a file.
 
-- In the shell where you start OpSecMap, run `ulimit -c 0` first.
+- The egui desktop app turns crash dumps off by itself on Linux. For the CLI,
+  run `ulimit -c 0` first in the shell where you start it.
 - On Linux with systemd, `coredumpctl list` shows saved dumps. To stop saving
   them for every program, create `/etc/systemd/coredump.conf.d/disable.conf`
   with:
@@ -43,7 +44,8 @@ to a file.
 
 ## 4. Use a memory allocator that clears freed memory (Linux)
 
-OpSecMap, like most Rust programs, gets memory from the system allocator. When
+The egui desktop app already clears every block of memory it frees. The CLI,
+like most Rust programs, gets memory from the system allocator. When
 a buffer is freed, for instance a copy that `serde_json` made while reading a
 map, its contents usually stay in memory until the space is reused.
 

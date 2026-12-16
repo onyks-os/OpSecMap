@@ -11,25 +11,54 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod editor;
+mod files;
+mod graph;
 mod panels;
+mod secret;
 
 use editor::Editor;
 use eframe::egui;
+use zeroizing_alloc::ZeroAlloc;
 
-/// The whole app: one map in an editor.
+/// Every block of memory is cleared when it is freed: the short-lived copies
+/// that egui, the JSON parser and the file dialogs make of a password or a
+/// decrypted map do not stay behind in freed memory. `Zeroizing` still clears
+/// the long-lived buffers as soon as they are dropped.
+#[global_allocator]
+static ALLOCATOR: ZeroAlloc<std::alloc::System> = ZeroAlloc(std::alloc::System);
+
+/// The whole app: one map in an editor, and the File menu.
 #[derive(Default)]
 struct App {
     editor: Editor,
     forms: panels::Forms,
+    files: files::Files,
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::Panel::top("menu").show(ui, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| self.files.menu(ui, &mut self.editor));
+        });
         panels::show(ui, &mut self.editor, &mut self.forms);
+        self.files.dialogs(ui.ctx(), &mut self.editor);
+    }
+}
+
+/// A crash must not write the process's memory, with its passwords and maps,
+/// to a core dump. This also stops other processes of the same user from
+/// reading the app's memory through `ptrace` without root.
+fn forbid_core_dumps() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        eprintln!("opsecmap: could not turn off core dumps: {error}");
     }
 }
 
 fn main() -> eframe::Result {
+    forbid_core_dumps();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("OpSecMap")

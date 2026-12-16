@@ -20,8 +20,9 @@ The [egui app](app/README.md) has its own `Cargo.lock` too. It uses eframe with
 the OpenGL (glow) backend instead of the default wgpu, which keeps far fewer
 crates, and without the `links` feature, so it cannot open a URL. Its
 informational advisories come from the D-Bus crates (`zbus_names`, `zvariant`)
-that AccessKit uses to reach Linux screen readers; they are reviewed when egui
-is updated and do not fail the build.
+that AccessKit uses to reach Linux screen readers, and `rfd` to reach the file
+dialog portal; they are reviewed when egui or `rfd` is updated and do not fail
+the build.
 
 Automated checks:
 

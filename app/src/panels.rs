@@ -12,6 +12,7 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId};
 
 use crate::editor::{Editor, Role};
+use crate::graph;
 
 /// What the user is typing in the forms, kept between frames.
 #[derive(Debug, Default)]
@@ -65,7 +66,7 @@ fn coverage_name(coverage: DocumentationCoverage) -> &'static str {
     }
 }
 
-fn role_name(role: Role) -> &'static str {
+pub fn role_name(role: Role) -> &'static str {
     match role {
         Role::NotAssumed => "not assumed",
         Role::Initial => "available at start",
@@ -109,8 +110,19 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
         });
 
     egui::CentralPanel::default().show(ui, |ui| {
-        ui.heading("Graph");
-        ui.label("The graph is drawn here from the library's layout (steps I3 to I5).");
+        if editor.map().is_empty() {
+            ui.heading("Graph");
+            ui.label("Add a resource on the left, or open a map from the File menu.");
+            return;
+        }
+        ui.label(
+            "Click a resource to change its role: not assumed, available at start, lost. \
+             A dashed arrow closes a cycle and points back up.",
+        );
+        egui::ScrollArea::both().show(ui, |ui| {
+            let rects = graph::draw(ui, editor);
+            graph::handle_clicks(ui, &rects, editor);
+        });
     });
 }
 
