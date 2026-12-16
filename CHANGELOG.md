@@ -83,9 +83,13 @@ tagged or published release yet.
   limit and the atomic write.
 - The skeleton of the desktop preview app in `desktop/` (Tauri 2 and Svelte 5),
   with a preview banner, a strict Content Security Policy, no permissions
-  beyond its own commands, and an example `ping` command. It has its own lock
-  files and a CI job that audits and license-checks its npm packages and
-  builds it.
+  beyond its own commands. It has its own lock files and a CI job that audits
+  and license-checks its npm packages, tests it and builds it.
+- Editing and evaluating a map in the desktop preview: resources, routes and
+  documentation coverage can be added, changed and removed, and a scenario
+  evaluated. Every command validates with the library and returns the whole
+  map with its layout, or the library's error message; statuses come from
+  `Evaluation::status`, so the app and the CLI give the same answer.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

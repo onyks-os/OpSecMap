@@ -12,7 +12,9 @@ The plan and its security rules are in
 
 | Path | Contents |
 | :--- | :--- |
-| `src-tauri/` | The Rust crate `opsecmap-desktop`: the commands the web view may call. It has its own `Cargo.lock`, outside the library's. |
+| `src-tauri/src/main.rs` | The commands the web view may call, each a thin wrapper. |
+| `src-tauri/src/state.rs` | The map held by the app, every operation on it, and the views returned to the web view. Tested without a window. |
+| `src-tauri/Cargo.toml` | The crate `opsecmap-desktop`, with its own `Cargo.lock`, outside the library's. |
 | `src-tauri/tauri.conf.json` | Window, Content Security Policy, build commands. |
 | `src-tauri/capabilities/` | What the web view may call: only the app's own commands. |
 | `src/` | The Svelte interface. It shows what the commands return and never computes access itself. |
@@ -43,6 +45,8 @@ npm run tauri dev  # opens the window, reloading on changes
 ```sh
 npm audit
 npm run licenses
+npm run build      # the crate needs the web assets in dist/ to compile
+cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo audit --file src-tauri/Cargo.lock
 ```

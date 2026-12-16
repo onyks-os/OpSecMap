@@ -146,6 +146,8 @@ jobs:
         run: |
           npm run build
           cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build the app
         run: npm run tauri build -- --no-bundle

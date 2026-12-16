@@ -20,6 +20,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 opsecmap = { path = "../.." }
 tauri = { version = "2", features = [] }
+# Already in Tauri's tree: shapes the views sent to the web view.
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
 
 [profile.release]
 overflow-checks = true

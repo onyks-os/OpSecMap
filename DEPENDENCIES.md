@@ -25,6 +25,8 @@ lock files, so none of the following is a dependency of the library or the CLI.
 | Runtime crate | `tauri` | `2` | Window, web view and the commands the web view calls. |
 | Build crate | `tauri-build` | `2` | Generates the app context from `tauri.conf.json` and the capabilities. |
 | Runtime crate | `opsecmap` | path `../..` | The library: every rule and computation. |
+| Runtime crate | `serde` | `1`, `derive` | Shapes the views sent to the web view; already in Tauri's tree. |
+| Development crate | `serde_json` | `1` | Tests check the JSON the web view reads; already in Tauri's tree. |
 | npm package | `@tauri-apps/api` | `^2.13.0` | Calls the app's commands from the web view. |
 | npm development package | `@tauri-apps/cli` | `^2.13.1` | `tauri dev` and `tauri build`. |
 | npm development package | `svelte` | `^5.61.1` | The interface components, compiled at build time. |
