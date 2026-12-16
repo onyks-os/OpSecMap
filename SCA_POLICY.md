@@ -16,13 +16,20 @@ MPL-2.0). Tauri's own dependencies carry informational RustSec advisories, such
 as unmaintained GTK 3 bindings; they are reviewed when Tauri is updated and do
 not fail the build.
 
+The [egui app](app/README.md) has its own `Cargo.lock` too. It uses eframe with
+the OpenGL (glow) backend instead of the default wgpu, which keeps far fewer
+crates, and without the `links` feature, so it cannot open a URL. Its
+informational advisories come from the D-Bus crates (`zbus_names`, `zvariant`)
+that AccessKit uses to reach Linux screen readers; they are reviewed when egui
+is updated and do not fail the build.
+
 Automated checks:
 
 - [Dependabot](.github/dependabot.yml) proposes weekly updates for Cargo, GitHub
-  Actions, the documentation toolchain, and the desktop app's crates and npm
-  packages.
-- The CI workflow audits `Cargo.lock` and `desktop/src-tauri/Cargo.lock`
-  against the RustSec advisory database.
+  Actions, the documentation toolchain, the desktop app's crates and npm
+  packages, and the egui app's crates.
+- The CI workflow audits `Cargo.lock`, `desktop/src-tauri/Cargo.lock` and
+  `app/Cargo.lock` against the RustSec advisory database.
 - The [dependency review](.github/workflows/dependency-review.yml) workflow blocks
   pull requests that add a dependency with a known high-severity vulnerability, or
   under a license incompatible with AGPL-3.0-or-later distribution (SSPL-1.0,
