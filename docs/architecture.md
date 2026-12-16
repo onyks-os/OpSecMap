@@ -87,7 +87,9 @@ recovery rules. Persistence validates decoded data before it becomes active stat
 a failed load must not replace the current valid map.
 
 The initial evaluator uses Rust collections and explicit iteration. No Datalog
-engine, plugin mechanism or multi-crate workspace is required by this design.
+engine or plugin mechanism is required by this design. The desktop app is a
+separate crate in `desktop/src-tauri` with its own lock file, so the library and
+the CLI do not depend on any GUI toolkit (ADR 0003).
 
 ## 4. Domain model
 
@@ -311,7 +313,7 @@ accuracy of user-supplied recovery procedures.
 
 | Area | Current position |
 | :--- | :--- |
-| Graphical interface | Decided in [ADR 0003](decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md), not yet built: a Tauri preview for testers, then an egui app; both must preserve route grouping, explanations and textual accessibility |
+| Graphical interface | Decided in [ADR 0003](decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md): a Tauri preview for testers, then an egui app; both must preserve route grouping, explanations and textual accessibility. The preview's skeleton is in `desktop/`; the library computes the graph layout |
 | Browser deployment | Not planned: a browser profile is shared with every website (ADR 0003) |
 | Data restoration | Separate future analysis of backup contents, freshness and restore requirements |
 | Compromise | Separate future analysis of attacker capabilities and confidentiality consequences |

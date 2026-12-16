@@ -43,6 +43,11 @@ The evaluator cannot verify a provider's real recovery rules, and its
 availability result is not a confidentiality or data-integrity assessment. See
 the [security assessment](docs/security-assessment.md) for the current boundaries.
 
+The [desktop preview app](desktop/README.md) is for fictional maps and is not
+yet released. Also worth reporting there: map text shown as HTML instead of
+text, the web view loading remote content or calling anything but the app's own
+commands, or a way around its Content Security Policy.
+
 Encryption at rest is implemented but has not been independently reviewed.
 Until the first release, the project recommends fictional maps. The known limits
 of encryption, such as a compromised computer or a lost password, are listed in

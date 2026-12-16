@@ -81,6 +81,11 @@ tagged or published release yet.
   `write_map_file`, `check_writable`, `into_text`, `StorageError`,
   `MAX_FILE_BYTES`), moved from the CLI so every frontend shares the 1 MiB
   limit and the atomic write.
+- The skeleton of the desktop preview app in `desktop/` (Tauri 2 and Svelte 5),
+  with a preview banner, a strict Content Security Policy, no permissions
+  beyond its own commands, and an example `ping` command. It has its own lock
+  files and a CI job that audits and license-checks its npm packages and
+  builds it.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

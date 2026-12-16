@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ["rust"]
+        language: ["rust", "javascript-typescript"]
 
     steps:
       - name: Checkout repository

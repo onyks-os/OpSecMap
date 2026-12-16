@@ -15,6 +15,27 @@
 | Development crate | `proptest` | `1` | Property tests for validated identifiers. |
 | Build toolchain | Rust and Cargo | Rust 1.88 declared in `Cargo.toml` | Build and test the crate. |
 
+### Desktop preview app
+
+The preview app in [`desktop/`](desktop/README.md) has its own manifests and
+lock files, so none of the following is a dependency of the library or the CLI.
+
+| Kind | Dependency | Declared constraint | Purpose |
+| :--- | :--- | :--- | :--- |
+| Runtime crate | `tauri` | `2` | Window, web view and the commands the web view calls. |
+| Build crate | `tauri-build` | `2` | Generates the app context from `tauri.conf.json` and the capabilities. |
+| Runtime crate | `opsecmap` | path `../..` | The library: every rule and computation. |
+| npm package | `@tauri-apps/api` | `^2.13.0` | Calls the app's commands from the web view. |
+| npm development package | `@tauri-apps/cli` | `^2.13.1` | `tauri dev` and `tauri build`. |
+| npm development package | `svelte` | `^5.61.1` | The interface components, compiled at build time. |
+| npm development package | `vite` | `^8.4.4` | Development server and build of the web assets. |
+| npm development package | `@sveltejs/vite-plugin-svelte` | `^7.3.3` | Compiles Svelte components in Vite. |
+| System libraries | WebKitGTK 4.1, librsvg, libxdo, OpenSSL | Linux | The web view and its window. |
+| Build toolchain | Rust 1.92 and Node.js 22.12 or later | `src-tauri/Cargo.toml`, `package.json` | Tauri 2.13 needs Rust 1.92. |
+
+Svelte is compiled away: the app ships about 30 KB of JavaScript of its own and
+from Svelte, and no npm package runs outside the web view.
+
 The CLI example does not require an application service or database. Saving and
 opening map files uses the Rust standard library for file access. The
 encryption crates implement encrypted map files; see

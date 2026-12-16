@@ -11,7 +11,7 @@ repository = "https://github.com/onyks-os/OpSecMap"
 homepage = "https://onyks-os.github.io/opsecmap"
 keywords = ["opsec", "security", "account-recovery", "dependency-graph", "cli"]
 categories = ["command-line-utilities"]
-exclude = ["docs/", ".github/", "tests/fixtures/"]
+exclude = ["docs/", ".github/", "tests/fixtures/", "desktop/"]
 
 [dependencies]
 # Encrypted map files: Argon2id turns the password into a key, XChaCha20-Poly1305

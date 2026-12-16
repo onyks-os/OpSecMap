@@ -1,0 +1,41 @@
+[package]
+name = "opsecmap-desktop"
+version = "0.1.0"
+edition = "2021"
+# Tauri 2.13 needs Rust 1.92; the library keeps its own, lower MSRV.
+rust-version = "1.92"
+description = "Preview desktop app for OpSecMap, for fictional maps"
+authors = ["onyks"]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/onyks-os/OpSecMap"
+publish = false
+
+# A workspace of its own, with its own Cargo.lock: Tauri's crates stay out of
+# the library's lock file, its packages and `cargo publish` (ADR 0003).
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+opsecmap = { path = "../.." }
+tauri = { version = "2", features = [] }
+
+[profile.release]
+overflow-checks = true
+lto = true
+codegen-units = 1
+strip = "symbols"
+
+[lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+doc_markdown = "allow"

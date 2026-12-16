@@ -33,6 +33,36 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: "development"
+  # The desktop preview app: its own Cargo.lock and its npm packages.
+  - package-ecosystem: "cargo"
+    directory: "/desktop/src-tauri"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps(desktop)"
+    labels:
+      - "dependencies"
+      - "desktop"
+    groups:
+      tauri:
+        patterns:
+          - "tauri*"
+
+  - package-ecosystem: "npm"
+    directory: "/desktop"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps(desktop)"
+    labels:
+      - "dependencies"
+      - "desktop"
+    # The Tauri npm packages must stay on the same minor version as the crate.
+    groups:
+      tauri:
+        patterns:
+          - "@tauri-apps/*"
+
   # The documentation toolchain pinned in docs/requirements.txt.
   - package-ecosystem: "pip"
     directory: "/docs"
