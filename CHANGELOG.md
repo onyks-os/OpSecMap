@@ -92,6 +92,10 @@ tagged or published release yet.
 
 ### Changed
 
+- `serde_json` 1.0.157 and `serde` 1.0.230: fix RUSTSEC-2026-0649, -0650
+  and -0659, and replace a yanked `serde` release. OpSecMap reads map files
+  into its own record types, never into `Value` or `RawValue`, so it was not
+  exposed; the update clears the audit.
 - The minimum supported Rust version is now 1.88, required by current
   development dependencies. Cargo resolves dependency versions compatible with
   it, and CI tests it explicitly.
