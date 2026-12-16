@@ -242,7 +242,14 @@ pub fn handle_clicks(ui: &Ui, rects: &HashMap<Node, Rect>, editor: &mut Editor) 
                 let (icon, status, _) = describe(&editor.status(id));
                 let label = editor.map().find(id).map_or("", |r| r.label());
                 let role = role_name(editor.role(id));
-                let summary = format!("{id}: {label}\n{icon} {status}\nscenario: {role}\nclick to change the scenario", id = id.as_str());
+                let summary = format!(
+                    "{}: {}\n{} {}\nscenario: {}\nclick to change the scenario",
+                    id.as_str(),
+                    label,
+                    icon,
+                    status,
+                    role
+                );
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, summary.clone())
                 });
