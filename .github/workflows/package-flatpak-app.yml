@@ -1,0 +1,52 @@
+name: Package (Flatpak, egui app)
+
+# Builds the egui desktop app (app/) as a single-file Flatpak bundle in
+# Flathub's CI image, for testers. Nothing is signed or published: the bundle
+# is a workflow artifact, kept for 7 days. The CLI's Flatpak, which is part of
+# releases, is built by package-flatpak.yml.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - 'app/**'
+      - 'packaging/flatpak-app/**'
+      - '.github/workflows/package-flatpak-app.yml'
+      - 'make/project.mk'
+  pull_request:
+    branches: ["main"]
+    paths:
+      - 'app/**'
+      - 'packaging/flatpak-app/**'
+      - '.github/workflows/package-flatpak-app.yml'
+      - 'make/project.mk'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build with flatpak-builder
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:c91a88269eee8fcdd73ecf43064232fbebe27411f926f63f38bdf70c51f2ceae
+      # flatpak-builder creates the build sandbox with bubblewrap.
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build, and check what the bundle installs
+        run: |
+          git config --global --add safe.directory "$PWD"
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          make package-flatpak-app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opsecmap-app-flatpak
+          path: dist/*-app-*.flatpak
+          if-no-files-found: error
+          retention-days: 7

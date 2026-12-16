@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpSecMap
+GenericName=Account recovery map
+Comment=Map which accounts and devices let you recover which others
+Exec=opsecmap-app
+Icon=io.github.onyks_os.OpSecMap.App
+Terminal=false
+Categories=Utility;Security;
+Keywords=recovery;accounts;security;2FA;dependencies;

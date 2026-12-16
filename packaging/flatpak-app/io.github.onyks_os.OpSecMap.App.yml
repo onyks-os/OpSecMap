@@ -1,0 +1,66 @@
+# Flatpak manifest for the OpSecMap egui desktop app (app/).
+#
+#   make package-flatpak-app   # builds dist/opsecmap-app-<version>.flatpak
+#
+# cargo-sources.json, next to this file, is generated from app/Cargo.lock by
+# `make flatpak-app-sources`: the sandbox has no network, so every crate is a
+# source. The CLI has its own manifest in packaging/flatpak/.
+app-id: io.github.onyks_os.OpSecMap.App
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: opsecmap-app
+
+# Each permission is a decision, with its reason:
+# - wayland, fallback-x11, ipc: draw the window (X11 only where Wayland is
+#   missing; ipc is needed by X11's shared memory);
+# - dri: OpenGL, which egui draws with.
+# No filesystem and no network permission: files are chosen in the system's
+# file dialog through the XDG desktop portal, which grants access to that one
+# file only. Screen readers are reached through the accessibility bus, which
+# Flatpak allows by default.
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/opsecmap-app/cargo
+
+modules:
+  - name: opsecmap-app
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      - cargo --offline fetch --manifest-path app/Cargo.toml
+      - cargo --offline build --release --locked --manifest-path app/Cargo.toml
+      - install -Dm755 app/target/release/opsecmap-app /app/bin/opsecmap-app
+      - install -Dm644 packaging/flatpak-app/io.github.onyks_os.OpSecMap.App.desktop
+        /app/share/applications/io.github.onyks_os.OpSecMap.App.desktop
+      - install -Dm644 packaging/flatpak-app/io.github.onyks_os.OpSecMap.App.metainfo.xml
+        /app/share/metainfo/io.github.onyks_os.OpSecMap.App.metainfo.xml
+      - install -Dm644 assets/opsecmap-mark.svg
+        /app/share/icons/hicolor/scalable/apps/io.github.onyks_os.OpSecMap.App.svg
+      - install -Dm644 LICENSE /app/share/licenses/io.github.onyks_os.OpSecMap.App/LICENSE
+    sources:
+      - type: dir
+        path: ../..
+        # Build output and local state, which can be gigabytes.
+        skip:
+          - target
+          - app/target
+          - desktop
+          - dist
+          - build-flatpak
+          - build-flatpak-app
+          - .flatpak-builder
+          - .flatpak-repo
+          - .cache
+      - cargo-sources.json

@@ -15,6 +15,14 @@ or evidence that a package has passed installation tests.
 Only the rows whose workflow exists in [`.github/workflows/`](../.github/workflows/) apply to this
 repository.
 
+The packages above hold the command-line tool. Two test builds of the
+graphical apps are not part of releases and are never signed: the desktop
+preview's `.deb`, built by the `desktop` job of `ci.yml`, and the egui app's
+`.flatpak`, built by `package-flatpak-app.yml` from
+[`packaging/flatpak-app/`](../packaging/flatpak-app/) with
+`make package-flatpak-app`. Both are workflow artifacts kept for a few days,
+for testers.
+
 ## Intended checks before publishing
 
 1. **Built** by `make package-<format>` — the same target a maintainer runs locally.

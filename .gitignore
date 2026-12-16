@@ -47,6 +47,8 @@ build-flatpak/
 .flatpak-builder/
 .flatpak-repo/
 packaging/flatpak/cargo-sources.json
+build-flatpak-app/
+packaging/flatpak-app/cargo-sources.json
 .cache/
 dist/
 

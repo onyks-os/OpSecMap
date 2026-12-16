@@ -117,6 +117,9 @@ tagged or published release yet.
   for the field.
 - In the egui app, an allocator that clears memory when it is freed, and core
   dumps turned off at start on Linux.
+- A Flatpak of the egui app, built by CI for testers with no file or network
+  permission, and the guide "Try the desktop app". The feedback form now
+  covers both the app and the preview.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

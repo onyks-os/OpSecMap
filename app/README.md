@@ -41,6 +41,14 @@ them, as far as a program can on its own:
 It does not clear data still in use, the stack or CPU registers, and it does
 not keep memory out of swap: see the guide on hardening the computer.
 
+## Install it
+
+Testers can install the Flatpak that CI builds: see the guide
+[Try the desktop app](../docs/web/how-to/try-the-desktop-app.md). It is built
+from [`packaging/flatpak-app/`](../packaging/flatpak-app/) with
+`make package-flatpak-app`, and runs with no access to your files except the
+one chosen in the file dialog.
+
 ## Run it
 
 With Rust 1.95 or later, from the repository root:

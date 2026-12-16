@@ -30,6 +30,7 @@ of the following is a dependency of the library, the CLI or the preview.
 | Runtime crate | `zeroizing-alloc` | `0.1` | Global allocator, from 1Password, that clears every block when it is freed. No dependencies. |
 | System libraries | OpenGL, xkbcommon, Wayland or X11 | Linux | Loaded at run time by the window. |
 | Build toolchain | Rust 1.95 or later | `app/Cargo.toml` | egui 0.38 needs Rust 1.95. |
+| Package runtime | `org.freedesktop.Platform` and `Sdk` `25.08`, `rust-stable` extension | `packaging/flatpak-app/` | The test Flatpak, as for the CLI's. |
 
 ### Desktop preview app
 

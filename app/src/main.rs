@@ -62,7 +62,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("OpSecMap")
-            .with_app_id("io.github.onyks_os.opsecmap")
+            .with_app_id("io.github.onyks_os.OpSecMap.App")
             .with_inner_size([1100.0, 750.0]),
         ..Default::default()
     };

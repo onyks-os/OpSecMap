@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2026 onyks-os
+SPDX-License-Identifier: CC0-1.0
+-->
+<component type="desktop-application">
+  <id>io.github.onyks_os.OpSecMap.App</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>OpSecMap</name>
+  <summary>Map which accounts and devices let you recover which others</summary>
+  <developer id="io.github.onyks_os">
+    <name>onyks-os</name>
+  </developer>
+  <description>
+    <p>
+      OpSecMap records how your accounts, devices and recovery codes depend on
+      each other, and shows what you can still reach if you lose some of them.
+    </p>
+    <p>
+      The map is drawn as a graph and also shown as tables that work from the
+      keyboard. Maps are saved encrypted with a password. The app is in
+      development and its encryption has not been independently reviewed yet:
+      use fictional maps.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.onyks_os.OpSecMap.App.desktop</launchable>
+  <url type="homepage">https://github.com/onyks-os/OpSecMap</url>
+  <url type="bugtracker">https://github.com/onyks-os/OpSecMap/issues</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-16" type="development"/>
+  </releases>
+</component>
