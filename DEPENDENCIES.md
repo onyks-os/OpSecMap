@@ -15,6 +15,19 @@
 | Development crate | `proptest` | `1` | Property tests for validated identifiers. |
 | Build toolchain | Rust and Cargo | Rust 1.88 declared in `Cargo.toml` | Build and test the crate. |
 
+### egui app
+
+The app in [`app/`](app/README.md) has its own manifest and lock file, so none
+of the following is a dependency of the library, the CLI or the preview.
+
+| Kind | Dependency | Declared constraint | Purpose |
+| :--- | :--- | :--- | :--- |
+| Runtime crate | `eframe` | `0.38`, features `accesskit`, `clipboard`, `default_fonts`, `glow`, `wayland`, `x11` | Window, input, OpenGL drawing and egui itself; AccessKit exposes the widgets to screen readers. |
+| Runtime crate | `opsecmap` | path `..` | The library: every rule and computation. |
+| Runtime crate | `zeroize` | `1` | Clears passwords and decrypted maps; already in the library's tree. |
+| System libraries | OpenGL, xkbcommon, Wayland or X11 | Linux | Loaded at run time by the window. |
+| Build toolchain | Rust 1.95 or later | `app/Cargo.toml` | egui 0.38 needs Rust 1.95. |
+
 ### Desktop preview app
 
 The preview app in [`desktop/`](desktop/README.md) has its own manifests and

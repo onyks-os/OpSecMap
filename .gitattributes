@@ -31,6 +31,7 @@ docs/**       linguist-documentation
 tests/**      linguist-vendored=false
 .github/**    export-ignore
 desktop/**    export-ignore
+app/**        export-ignore
 tests/**      export-ignore
 docs/**       export-ignore
 .gitattributes export-ignore

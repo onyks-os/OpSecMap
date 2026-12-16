@@ -103,6 +103,10 @@ tagged or published release yet.
   shown as text.
 - A Debian package of the preview, built by CI for testers, the guide
   "Try the desktop preview", and an issue form for preview feedback.
+- The egui desktop app in `app/`, in development: the map edited through the
+  library with tables and forms, a scenario chosen per resource, and the
+  result as text with an icon for each status. It has its own lock file and
+  CI job; eframe uses the OpenGL backend and cannot open URLs.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.

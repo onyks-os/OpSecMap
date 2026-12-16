@@ -48,6 +48,25 @@ updates:
         patterns:
           - "tauri*"
 
+  # The egui app: its own Cargo.lock.
+  - package-ecosystem: "cargo"
+    directory: "/app"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps(app)"
+    labels:
+      - "dependencies"
+    # egui and eframe are released together and must move together.
+    groups:
+      egui:
+        patterns:
+          - "egui*"
+          - "eframe"
+          - "epaint*"
+          - "emath"
+          - "ecolor"
+
   - package-ecosystem: "npm"
     directory: "/desktop"
     schedule:
