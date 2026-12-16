@@ -8,19 +8,41 @@
 //! types so that the IPC format can change without touching the library.
 //! Nothing here depends on a window, so the tests call it directly.
 
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use opsecmap::{
-    layout, DependencyMap, DocumentationCoverage, Evaluation, Node, Resource, ResourceId,
-    ResourceStatus, Route, RouteId, Scenario,
+    check_writable, decrypt, encrypt, from_json, into_text, is_encrypted, layout, read_map_file,
+    to_json, write_map_file, DependencyMap, DocumentationCoverage, Evaluation, Node, Resource,
+    ResourceId, ResourceStatus, Route, RouteId, Scenario,
 };
 use serde::Serialize;
+use zeroize::Zeroizing;
 
-/// The map being edited. Tauri shares it between commands, which may run on
-/// different threads, hence the mutex.
+/// The map being edited, and a file read but not yet opened. Tauri shares
+/// them between commands, which may run on different threads, hence the
+/// mutexes.
 #[derive(Debug, Default)]
 pub struct AppState {
     map: Mutex<DependencyMap>,
+    picked: Mutex<Option<Picked>>,
+}
+
+/// A file the user chose to open, kept in Rust until its password arrives, so
+/// that the web view never holds its bytes or its path.
+#[derive(Debug)]
+struct Picked {
+    name: String,
+    bytes: Zeroizing<Vec<u8>>,
+    encrypted: bool,
+}
+
+/// What the web view learns about a chosen file: enough to ask for a password.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct PickedFile {
+    /// The file name, for messages only; never a path to send back.
+    name: String,
+    encrypted: bool,
 }
 
 /// An error shown to the user, as one line of text.
@@ -225,6 +247,29 @@ fn parse_coverage(name: &str) -> Result<DocumentationCoverage, UiError> {
     }
 }
 
+/// The last component of `path`, for messages: the web view is never told
+/// where a file is.
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || "the file".to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// Checks a new password as the CLI does: not empty, and typed twice the same.
+pub fn new_password(
+    password: Zeroizing<String>,
+    repeat: &Zeroizing<String>,
+) -> Result<Zeroizing<String>, UiError> {
+    if password.is_empty() {
+        return Err(UiError::new("the password is empty"));
+    }
+    if password != *repeat {
+        return Err(UiError::new("the two passwords do not match"));
+    }
+    Ok(password)
+}
+
 fn resource_ids(ids: Vec<String>) -> Result<Vec<ResourceId>, UiError> {
     Ok(ids
         .into_iter()
@@ -239,6 +284,12 @@ impl AppState {
         self.map
             .lock()
             .map_err(|_| UiError::new("the map is unavailable after an internal error"))
+    }
+
+    fn picked(&self) -> Result<MutexGuard<'_, Option<Picked>>, UiError> {
+        self.picked
+            .lock()
+            .map_err(|_| UiError::new("the chosen file is unavailable after an internal error"))
     }
 
     pub fn get_map(&self) -> Result<MapView, UiError> {
@@ -292,6 +343,75 @@ impl AppState {
         Ok(MapView::from(&*map))
     }
 
+    /// Reads the file at `path`, within the library's size limit, and keeps it
+    /// until [`AppState::open_picked`]. A later pick replaces it.
+    pub fn pick(&self, path: &Path) -> Result<PickedFile, UiError> {
+        let bytes = Zeroizing::new(read_map_file(path)?);
+        let picked = Picked {
+            name: file_name(path),
+            encrypted: is_encrypted(&bytes),
+            bytes,
+        };
+        let view = PickedFile {
+            name: picked.name.clone(),
+            encrypted: picked.encrypted,
+        };
+        *self.picked()? = Some(picked);
+        Ok(view)
+    }
+
+    /// Opens the picked file, decrypting it with `password` if it is
+    /// encrypted, and replaces the map with it. On failure, the map and the
+    /// picked file stay as they were, so a mistyped password can be retried.
+    pub fn open_picked(&self, password: Option<&Zeroizing<String>>) -> Result<MapView, UiError> {
+        let mut picked = self.picked()?;
+        let file = picked
+            .as_ref()
+            .ok_or_else(|| UiError::new("no file has been chosen"))?;
+        let decrypted;
+        let plaintext: &[u8] = if file.encrypted {
+            let password = password
+                .ok_or_else(|| UiError::new("this file is encrypted: enter its password"))?;
+            decrypted = decrypt(&file.bytes, password.as_bytes())?;
+            &decrypted
+        } else {
+            &file.bytes
+        };
+        let opened = from_json(into_text(plaintext)?)?;
+        *picked = None;
+        let mut map = self.map()?;
+        *map = opened;
+        Ok(MapView::from(&*map))
+    }
+
+    /// Encrypts the map with `password` and writes it to `path`. The
+    /// destination is checked before the slow key derivation, as in the CLI.
+    pub fn save_to(&self, path: &Path, password: &Zeroizing<String>) -> Result<String, UiError> {
+        let map = self.map()?;
+        let text = Zeroizing::new(to_json(&map)?);
+        check_writable(path)?;
+        let ciphertext = encrypt(text.as_bytes(), password.as_bytes())?;
+        write_map_file(path, &ciphertext)?;
+        Ok(format!(
+            "saved {} resources and {} routes to {} (encrypted)",
+            map.resources().len(),
+            map.routes().len(),
+            file_name(path)
+        ))
+    }
+
+    /// Writes the map to `path` as plain JSON, for reading or version control.
+    pub fn export_to(&self, path: &Path) -> Result<String, UiError> {
+        let map = self.map()?;
+        write_map_file(path, to_json(&map)?.as_bytes())?;
+        Ok(format!(
+            "exported {} resources and {} routes to {} (plain text, NOT ENCRYPTED)",
+            map.resources().len(),
+            map.routes().len(),
+            file_name(path)
+        ))
+    }
+
     /// Evaluates a scenario: every status comes from [`Evaluation::status`],
     /// the same rule the CLI prints, so the two always agree.
     pub fn evaluate(
@@ -334,7 +454,24 @@ impl AppState {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{AppState, StatusKind, StatusView, UiError};
+    use std::path::PathBuf;
+
+    use zeroize::Zeroizing;
+
+    use super::{new_password, AppState, StatusKind, StatusView, UiError};
+
+    /// A new, empty folder for one test, removed by the test.
+    fn test_folder(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("opsecmap-desktop-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).expect("test folder must be created");
+        folder
+    }
+
+    fn password(text: &str) -> Zeroizing<String> {
+        Zeroizing::new(text.to_string())
+    }
 
     fn s(value: &str) -> String {
         value.to_string()
@@ -474,5 +611,81 @@ mod tests {
         );
         assert_eq!(result["statuses"][1]["status"], "undetermined");
         assert_eq!(error, serde_json::json!({ "message": "text" }));
+    }
+
+    #[test]
+    fn a_saved_map_opens_again_only_with_its_password() {
+        let folder = test_folder("save");
+        let path = folder.join("test.opsecmap");
+        let state = example();
+        let message = state
+            .save_to(&path, &password("test password"))
+            .expect("map must be saved");
+        assert_eq!(
+            message,
+            "saved 5 resources and 3 routes to test.opsecmap (encrypted)"
+        );
+
+        let other = AppState::default();
+        let picked = other.pick(&path).expect("file must be read");
+        assert_eq!(picked.name, "test.opsecmap");
+        assert!(picked.encrypted);
+        assert!(other.open_picked(None).is_err());
+        assert!(other.open_picked(Some(&password("wrong"))).is_err());
+        let empty = AppState::default().get_map().expect("map must be read");
+        assert_eq!(other.get_map().expect("map must be read"), empty);
+
+        let opened = other
+            .open_picked(Some(&password("test password")))
+            .expect("the right password must open the file");
+        assert_eq!(opened, state.get_map().expect("map must be read"));
+        assert!(
+            other.open_picked(None).is_err(),
+            "the file is used only once"
+        );
+        std::fs::remove_dir_all(folder).expect("test folder must be removed");
+    }
+
+    #[test]
+    fn an_exported_map_opens_without_a_password() {
+        let folder = test_folder("export");
+        let path = folder.join("test.json");
+        let state = example();
+        let message = state.export_to(&path).expect("map must be exported");
+        assert!(message.ends_with("test.json (plain text, NOT ENCRYPTED)"));
+
+        let other = AppState::default();
+        assert!(!other.pick(&path).expect("file must be read").encrypted);
+        let opened = other.open_picked(None).expect("file must open");
+        assert_eq!(opened, state.get_map().expect("map must be read"));
+        std::fs::remove_dir_all(folder).expect("test folder must be removed");
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_map_leaves_the_map_unchanged() {
+        let folder = test_folder("invalid");
+        let path = folder.join("notes.txt");
+        std::fs::write(&path, "not a map").expect("test file must be written");
+        let state = example();
+        let before = state.get_map().expect("map must be read");
+
+        state.pick(&path).expect("file must be read");
+        assert!(state.open_picked(None).is_err());
+        assert!(state.pick(&folder.join("missing")).is_err());
+        assert!(state
+            .save_to(&folder.join("no/such/folder"), &password("p"))
+            .is_err());
+
+        assert_eq!(state.get_map().expect("map must be read"), before);
+        std::fs::remove_dir_all(folder).expect("test folder must be removed");
+    }
+
+    #[test]
+    fn a_new_password_must_be_typed_twice_and_not_be_empty() {
+        assert!(new_password(password(""), &password("")).is_err());
+        assert!(new_password(password("one"), &password("two")).is_err());
+        let accepted = new_password(password(" kept as typed "), &password(" kept as typed "))
+            .expect("matching passwords must be accepted");
+        assert_eq!(accepted.as_str(), " kept as typed ");
     }
 }

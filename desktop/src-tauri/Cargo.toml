@@ -2,8 +2,9 @@
 name = "opsecmap-desktop"
 version = "0.1.0"
 edition = "2021"
-# Tauri 2.13 needs Rust 1.92; the library keeps its own, lower MSRV.
-rust-version = "1.92"
+# Tauri 2.13 needs Rust 1.92 and its dialog plugin 1.94; the library keeps
+# its own, lower MSRV.
+rust-version = "1.94"
 description = "Preview desktop app for OpSecMap, for fictional maps"
 authors = ["onyks"]
 license = "AGPL-3.0-or-later"
@@ -22,6 +23,8 @@ opsecmap = { path = "../.." }
 tauri = { version = "2", features = [] }
 # Already in Tauri's tree: shapes the views sent to the web view.
 serde = { version = "1", features = ["derive"] }
+tauri-plugin-dialog = "2.9"
+zeroize = "1"
 
 [dev-dependencies]
 serde_json = "1"
