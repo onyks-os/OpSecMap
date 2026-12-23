@@ -16,11 +16,11 @@ use eframe::egui::{
     vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2,
 };
-use opsecmap::{Layout, Node, ResourceId, RouteId};
+use opsecmap::{DocumentationCoverage, Layout, Node, ResourceId, RouteId};
 
-use crate::editor::Editor;
+use crate::editor::{Editor, Role};
 use crate::flow::{self, Canvas};
-use crate::panels::{describe, role_name};
+use crate::panels::{coverage_name, describe, role_name};
 use crate::theme;
 
 /// The box of a resource.
@@ -129,84 +129,447 @@ pub fn shorten(text: &str, max: usize) -> String {
     }
 }
 
-/// The graph's state between frames: the canvas's view, and which map it
-/// last fitted.
+/// The graph's state between frames.
 #[derive(Debug, Default)]
 pub struct GraphView {
     canvas: Canvas,
+    /// The map last fitted in view, by the editor's generation.
     generation: u64,
+    /// The resource a connection is being dragged from.
+    linking: Option<ResourceId>,
+    /// The name being typed in the small box over the canvas.
+    naming: Option<Naming>,
+}
+
+/// What a name typed over the canvas is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    NewResource,
+    Resource(ResourceId),
+    Route(RouteId),
+}
+
+/// The small box where a name is typed, and where it shows on screen.
+#[derive(Debug)]
+struct Naming {
+    what: Named,
+    at: Pos2,
+    text: String,
+    focus: bool,
+}
+
+/// A change chosen while the map is borrowed for drawing, applied after.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    CycleRole(ResourceId),
+    SetRole(ResourceId, Role),
+    SetCoverage(ResourceId, DocumentationCoverage),
+    Connect(ResourceId, ResourceId),
+    AddPrerequisite(RouteId, ResourceId),
+    RemovePrerequisite(RouteId, ResourceId),
+    RemoveResource(ResourceId),
+    RemoveRoute(RouteId),
+    /// Open the name box at a screen position, with a text to start from.
+    Name(Named, Pos2, String),
+    Fit,
 }
 
 impl GraphView {
-    /// Shows the map's graph on a canvas that pans and zooms. A click on a
-    /// resource moves it to its next role in the scenario.
+    /// Shows the map's graph on a canvas that pans and zooms, and lets the
+    /// user edit the map on it:
+    ///
+    /// * a click on a resource moves it to its next role in the scenario;
+    /// * a double click on the background adds a resource;
+    /// * dragging from a resource to another adds a route between them, and
+    ///   dragging it onto a route adds it to the route's prerequisites;
+    /// * a right click opens a menu with everything else; F2 renames the
+    ///   node that has keyboard focus.
     pub fn show(&mut self, ui: &mut Ui, editor: &mut Editor) {
         if editor.generation() != self.generation {
             self.generation = editor.generation();
             self.canvas.fit_at_once();
+            self.linking = None;
+            self.naming = None;
         }
         let content = flow::bounds(picture_size(editor.layout()));
-        let (_, clicked) = self.canvas.show(ui, content, |ui| {
+        let linking = self.linking.clone();
+        let (background, (mut actions, linking)) = self.canvas.show(ui, content, |ui| {
             let rects = place(editor.layout(), Pos2::ZERO);
-            let hit = interact(ui, &rects, editor);
-            draw(ui, editor, &rects, hit.hovered.as_ref());
-            hit.clicked
+            let mut actions = Vec::new();
+            let hit = interact(ui, &rects, editor, linking, &mut actions);
+            draw(ui, editor, &rects, hit.lit.as_ref());
+            if let (Some(from), Some(pointer)) = (&hit.linking, scene_pointer(ui)) {
+                if let Some(from) = rects.get(&Node::Resource(from.clone())) {
+                    draw_link(ui, *from, pointer);
+                }
+            }
+            (actions, hit.linking)
         });
-        if let Some(id) = clicked {
-            editor.cycle_role(&id);
+        self.linking = linking;
+
+        let pointer = ui
+            .ctx()
+            .pointer_interact_pos()
+            .unwrap_or(background.rect.center());
+        if background.double_clicked() {
+            actions.push(Action::Name(Named::NewResource, pointer, String::new()));
+        }
+        background.context_menu(|ui| {
+            if ui.button("New resource…").clicked() {
+                actions.push(Action::Name(Named::NewResource, pointer, String::new()));
+            }
+            if ui.button("Show the whole map").clicked() {
+                actions.push(Action::Fit);
+            }
+        });
+
+        for action in actions {
+            self.apply(ui, editor, action);
+        }
+        self.name_box(ui, editor);
+    }
+
+    fn apply(&mut self, ui: &Ui, editor: &mut Editor, action: Action) {
+        // A refused change keeps its message in the editor, shown at the top.
+        let _ = match action {
+            Action::CycleRole(id) => {
+                editor.cycle_role(&id);
+                Ok(())
+            }
+            Action::SetRole(id, role) => {
+                editor.set_role(&id, role);
+                Ok(())
+            }
+            Action::SetCoverage(id, coverage) => editor.set_coverage(&id, coverage),
+            Action::Connect(from, to) => editor.connect(&from, &to),
+            Action::AddPrerequisite(route, resource) => editor.add_prerequisite(&route, &resource),
+            Action::RemovePrerequisite(route, resource) => {
+                editor.remove_prerequisite(&route, &resource)
+            }
+            Action::RemoveResource(id) => editor.remove_resource(&id),
+            Action::RemoveRoute(id) => editor.remove_route(&id),
+            Action::Name(what, at, text) => {
+                self.naming = Some(Naming {
+                    what,
+                    at,
+                    text,
+                    focus: true,
+                });
+                Ok(())
+            }
+            Action::Fit => {
+                self.canvas.fit(ui);
+                Ok(())
+            }
+        };
+    }
+
+    /// The small box where a name is typed. Enter or OK applies it; Escape
+    /// or Cancel closes it. A refused name keeps the box open, with the
+    /// library's message at the top of the window.
+    fn name_box(&mut self, ui: &Ui, editor: &mut Editor) {
+        let Some(naming) = &mut self.naming else {
+            return;
+        };
+        let title = match &naming.what {
+            Named::NewResource => "New resource".to_string(),
+            Named::Resource(id) => format!("Rename resource {}", id.as_str()),
+            Named::Route(id) => format!("Rename route {}", id.as_str()),
+        };
+        let mut done = None;
+        egui::Area::new(ui.scope_id().with("name box"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(naming.at)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let label = ui.strong(title);
+                    let field = ui
+                        .add(
+                            egui::TextEdit::singleline(&mut naming.text)
+                                .hint_text("Name")
+                                .desired_width(220.0),
+                        )
+                        .labelled_by(label.id);
+                    if naming.focus {
+                        field.request_focus();
+                        naming.focus = false;
+                    }
+                    if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        done = Some(true);
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("OK").clicked() {
+                            done = Some(true);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            done = Some(false);
+                        }
+                    });
+                });
+            });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            done = Some(false);
+        }
+        match done {
+            Some(true) => {
+                let name = naming.text.trim();
+                let named = match &naming.what {
+                    Named::NewResource => editor.create_resource(name).map(drop),
+                    Named::Resource(id) => editor.rename(id, name),
+                    Named::Route(id) => editor.rename_route(id, name),
+                };
+                if named.is_ok() {
+                    self.naming = None;
+                } else {
+                    naming.focus = true;
+                }
+            }
+            Some(false) => self.naming = None,
+            None => {}
         }
     }
 }
 
-/// What the pointer and the keyboard did to the nodes in this frame.
+/// The pointer's position in scene units, if it is over the window.
+fn scene_pointer(ui: &Ui) -> Option<Pos2> {
+    let pointer = ui.ctx().pointer_latest_pos()?;
+    Some(
+        ui.ctx()
+            .layer_transform_from_global(ui.layer_id())
+            .map_or(pointer, |from_global| from_global * pointer),
+    )
+}
+
+/// Where `rect`, in scene units, is on the screen.
+fn on_screen(ui: &Ui, rect: Rect) -> Rect {
+    ui.ctx()
+        .layer_transform_to_global(ui.layer_id())
+        .map_or(rect, |to_global| to_global * rect)
+}
+
+/// The node under `point`, if any.
+fn node_at(rects: &HashMap<Node, Rect>, point: Pos2) -> Option<Node> {
+    rects
+        .iter()
+        .find(|(_, rect)| rect.contains(point))
+        .map(|(node, _)| node.clone())
+}
+
+/// What happened to the nodes in this frame.
 #[derive(Debug, Default)]
 pub struct Hit {
-    /// The node under the pointer, or with keyboard focus.
-    pub hovered: Option<Node>,
-    /// The resource clicked, or activated with the keyboard.
-    pub clicked: Option<ResourceId>,
+    /// The node to highlight: under the pointer, with keyboard focus, or
+    /// where a connection being dragged would land.
+    pub lit: Option<Node>,
+    /// The resource a connection is being dragged from, after this frame.
+    pub linking: Option<ResourceId>,
 }
 
-/// Makes every node respond: resources are buttons that change the
-/// scenario, routes show their full text. Screen readers get the same text
-/// as the tooltip.
-pub fn interact(ui: &Ui, rects: &HashMap<Node, Rect>, editor: &Editor) -> Hit {
-    let mut hit = Hit::default();
-    for (node, rect) in rects {
+/// Makes every node respond, and pushes the changes the user chose onto
+/// `actions`. Resources are buttons; routes too, for their menu. Screen
+/// readers get the same text as the tooltip.
+pub fn interact(
+    ui: &Ui,
+    rects: &HashMap<Node, Rect>,
+    editor: &Editor,
+    linking: Option<ResourceId>,
+    actions: &mut Vec<Action>,
+) -> Hit {
+    let mut hit = Hit {
+        linking,
+        ..Hit::default()
+    };
+    let pointer = scene_pointer(ui);
+    // Tab moves through the nodes as they read: layer by layer, top down,
+    // left to right in each layer. A HashMap's order would change each run.
+    let mut placed: Vec<_> = editor.layout().nodes().iter().collect();
+    placed.sort_by_key(|placed| (placed.layer, placed.position));
+    for (node, rect) in placed
+        .into_iter()
+        .filter_map(|placed| rects.get(&placed.node).map(|rect| (&placed.node, rect)))
+    {
+        // The id must be the same in every frame: egui finds the node's
+        // hover and focus state by it.
         let response = match node {
             Node::Resource(id) => {
-                // The id must be the same in every frame: egui finds the
-                // node's hover and focus state by it.
-                let response =
-                    ui.interact(*rect, ui.scope_id().with(("resource", id)), Sense::click());
-                let (icon, status, _) = describe(&editor.status(id));
-                let label = editor.map().find(id).map_or("", |r| r.label());
-                let role = role_name(editor.role(id));
-                let summary = format!(
-                    "{}: {}\n{} {}\nscenario: {}\nclick to change the scenario",
-                    id.as_str(),
-                    label,
-                    icon,
-                    status,
-                    role
+                let response = ui.interact(
+                    *rect,
+                    ui.scope_id().with(("resource", id)),
+                    Sense::click_and_drag(),
                 );
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, summary.clone())
-                });
-                if response.clicked() {
-                    hit.clicked = Some(id.clone());
+                resource_response(ui, editor, id, *rect, &response, actions);
+                if response.drag_started() {
+                    hit.linking = Some(id.clone());
                 }
-                response.on_hover_text(summary)
+                if response.drag_stopped() {
+                    if let Some(target) = pointer.and_then(|p| node_at(rects, p)) {
+                        actions.extend(link(id, &target));
+                    }
+                    hit.linking = None;
+                }
+                response
             }
-            Node::Route(id) => ui
-                .interact(*rect, ui.scope_id().with(("route", id)), Sense::hover())
-                .on_hover_text(route_summary(editor, id)),
+            Node::Route(id) => {
+                let response =
+                    ui.interact(*rect, ui.scope_id().with(("route", id)), Sense::click());
+                route_response(ui, editor, id, *rect, &response, actions);
+                response
+            }
         };
-        if response.hovered() || response.has_focus() {
-            hit.hovered = Some(node.clone());
+        if hit.linking.is_none() && (response.hovered() || response.has_focus()) {
+            hit.lit = Some(node.clone());
         }
     }
+    if hit.linking.is_some() {
+        hit.lit = pointer.and_then(|p| node_at(rects, p));
+    }
     hit
+}
+
+/// The change that dropping a connection from `from` onto `target` makes.
+fn link(from: &ResourceId, target: &Node) -> Option<Action> {
+    match target {
+        Node::Resource(to) if to != from => Some(Action::Connect(from.clone(), to.clone())),
+        Node::Resource(_) => None,
+        Node::Route(route) => Some(Action::AddPrerequisite(route.clone(), from.clone())),
+    }
+}
+
+fn resource_response(
+    ui: &Ui,
+    editor: &Editor,
+    id: &ResourceId,
+    rect: Rect,
+    response: &egui::Response,
+    actions: &mut Vec<Action>,
+) {
+    let (icon, status, _) = describe(&editor.status(id));
+    let resource = editor.map().find(id);
+    let label = resource.map_or("", |r| r.label());
+    let role = editor.role(id);
+    let summary = format!(
+        "{}: {}\n{} {}\nscenario: {}\nclick to change the scenario, drag to another \
+         resource to connect them, right-click for more",
+        id.as_str(),
+        label,
+        icon,
+        status,
+        role_name(role)
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, summary.clone()));
+    if response.clicked() {
+        actions.push(Action::CycleRole(id.clone()));
+    }
+    let rename = Action::Name(
+        Named::Resource(id.clone()),
+        on_screen(ui, rect).left_bottom(),
+        label.to_string(),
+    );
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F2)) {
+        actions.push(rename.clone());
+    }
+    response.context_menu(|ui| {
+        if ui.button("Rename…").clicked() {
+            actions.push(rename.clone());
+        }
+        ui.menu_button("Scenario", |ui| {
+            for option in [Role::NotAssumed, Role::Initial, Role::Excluded] {
+                if ui.radio(role == option, role_name(option)).clicked() {
+                    actions.push(Action::SetRole(id.clone(), option));
+                }
+            }
+        });
+        let coverage =
+            resource.map_or(DocumentationCoverage::Unknown, opsecmap::Resource::coverage);
+        ui.menu_button("Documentation", |ui| {
+            for option in [
+                DocumentationCoverage::Unknown,
+                DocumentationCoverage::Incomplete,
+                DocumentationCoverage::Complete,
+            ] {
+                if ui
+                    .radio(coverage == option, coverage_name(option))
+                    .clicked()
+                {
+                    actions.push(Action::SetCoverage(id.clone(), option));
+                }
+            }
+        });
+        ui.separator();
+        if ui.button("Remove").clicked() {
+            actions.push(Action::RemoveResource(id.clone()));
+        }
+    });
+    if !response.dragged() {
+        response.clone().on_hover_text(summary);
+    }
+}
+
+fn route_response(
+    ui: &Ui,
+    editor: &Editor,
+    id: &RouteId,
+    rect: Rect,
+    response: &egui::Response,
+    actions: &mut Vec<Action>,
+) {
+    let summary = route_summary(editor, id);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, summary.clone()));
+    let route = editor.map().find_route(id);
+    let rename = Action::Name(
+        Named::Route(id.clone()),
+        on_screen(ui, rect).left_bottom(),
+        route.map_or("", |r| r.label()).to_string(),
+    );
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F2)) {
+        actions.push(rename.clone());
+    }
+    response.context_menu(|ui| {
+        if ui.button("Rename…").clicked() {
+            actions.push(rename.clone());
+        }
+        if let Some(route) = route {
+            ui.menu_button("Stop needing", |ui| {
+                for prerequisite in route.prerequisites() {
+                    let name = editor
+                        .map()
+                        .find(prerequisite)
+                        .map_or(prerequisite.as_str(), |r| r.label());
+                    if ui.button(name).clicked() {
+                        actions.push(Action::RemovePrerequisite(id.clone(), prerequisite.clone()));
+                    }
+                }
+            });
+        }
+        ui.separator();
+        if ui.button("Remove route").clicked() {
+            actions.push(Action::RemoveRoute(id.clone()));
+        }
+    });
+    response.clone().on_hover_text(summary);
+}
+
+/// The connection being dragged: a dashed curve from the resource to the
+/// pointer.
+fn draw_link(ui: &Ui, from: Rect, tip: Pos2) {
+    let accent = theme::accent(ui.visuals());
+    let stroke = Stroke::new(2.0, accent);
+    let start = from.center_bottom();
+    let bend = vec2(0.0, ((tip.y - start.y) / 2.0).abs().max(30.0));
+    let bezier = CubicBezierShape::from_points_stroke(
+        [start, start + bend, tip - bend, tip],
+        false,
+        Color32::TRANSPARENT,
+        stroke,
+    );
+    let painter = ui.painter();
+    painter.extend(Shape::dashed_line(
+        &bezier.flatten(Some(0.5)),
+        stroke,
+        6.0,
+        4.0,
+    ));
+    painter.circle_filled(tip, 4.0, accent);
 }
 
 /// Draws the edges, then the nodes over their ends. The edges of `hovered`
@@ -376,7 +739,7 @@ fn route_summary(editor: &Editor, id: &RouteId) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use crate::editor::Role;
@@ -498,9 +861,10 @@ mod tests {
                 view.show(ui, &mut editor);
                 let rects = place(editor.layout(), Pos2::ZERO);
                 assert_eq!(rects.len(), 3);
-                let hit = interact(ui, &rects, &editor);
-                assert!(hit.clicked.is_none());
-                draw(ui, &editor, &rects, hit.hovered.as_ref());
+                let mut actions = Vec::new();
+                let hit = interact(ui, &rects, &editor, None, &mut actions);
+                assert!(actions.is_empty() && hit.linking.is_none());
+                draw(ui, &editor, &rects, hit.lit.as_ref());
             });
             output.textures_delta.clear();
         }
@@ -521,6 +885,172 @@ mod tests {
         frame(&mut editor, &mut view);
         assert_eq!(view.generation, editor.generation());
         assert_ne!(view.generation, 0);
+    }
+
+    #[test]
+    fn dropping_a_connection_connects_or_adds_a_prerequisite() {
+        let (phone, email) = (resource_id("phone"), resource_id("email"));
+        let route = RouteId::new("r".to_string()).unwrap();
+        assert_eq!(
+            link(&phone, &Node::Resource(email.clone())),
+            Some(Action::Connect(phone.clone(), email))
+        );
+        assert_eq!(
+            link(&phone, &Node::Route(route.clone())),
+            Some(Action::AddPrerequisite(route, phone.clone()))
+        );
+        assert_eq!(link(&phone, &Node::Resource(phone.clone())), None);
+    }
+
+    #[test]
+    fn node_at_finds_the_node_under_a_point() {
+        let editor = chain();
+        let rects = place(editor.layout(), Pos2::ZERO);
+        let phone = rects[&resource("phone")];
+        assert_eq!(node_at(&rects, phone.center()), Some(resource("phone")));
+        assert_eq!(node_at(&rects, Pos2::new(-50.0, -50.0)), None);
+    }
+
+    /// Runs one frame of the graph with `events` as the input, on an
+    /// 800 × 600 screen.
+    fn frame(
+        context: &egui::Context,
+        view: &mut GraphView,
+        editor: &mut Editor,
+        events: Vec<egui::Event>,
+    ) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+            events,
+            ..egui::RawInput::default()
+        };
+        let mut output = context.run_ui(input, |ui| view.show(ui, editor));
+        output.textures_delta.clear();
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// The center of `node` on the screen, as last drawn.
+    fn center(view: &GraphView, editor: &Editor, node: &Node) -> Pos2 {
+        let rects = place(editor.layout(), Pos2::ZERO);
+        view.canvas.to_screen(rects[node].center())
+    }
+
+    #[test]
+    fn dragging_from_a_resource_to_another_connects_them() {
+        let context = egui::Context::default();
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        for _ in 0..3 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        let from = center(&view, &editor, &resource("email"));
+        let to = center(&view, &editor, &resource("phone"));
+        let mut events = vec![
+            vec![egui::Event::PointerMoved(from)],
+            vec![button(from, true)],
+            vec![egui::Event::PointerMoved(from + vec2(20.0, 20.0))],
+            vec![egui::Event::PointerMoved(to)],
+        ];
+        for step in events.drain(..) {
+            frame(&context, &mut view, &mut editor, step);
+        }
+        assert_eq!(view.linking, Some(resource_id("email")), "dragging");
+        frame(&context, &mut view, &mut editor, vec![button(to, false)]);
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert_eq!(view.linking, None);
+        let route = RouteId::new("email-to-phone".to_string()).unwrap();
+        let added = editor
+            .map()
+            .find_route(&route)
+            .expect("route added by the drag");
+        assert_eq!(added.prerequisites(), [resource_id("email")]);
+        assert_eq!(added.target(), &resource_id("phone"));
+        // A drag is not a click: the role did not change.
+        assert_eq!(editor.role(&resource_id("email")), Role::NotAssumed);
+    }
+
+    #[test]
+    fn a_double_click_on_the_background_adds_a_named_resource() {
+        let context = egui::Context::default();
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        for _ in 0..3 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        // Far from the nodes, still on the canvas.
+        let empty = Pos2::new(780.0, 580.0);
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![egui::Event::PointerMoved(empty)],
+        );
+        for _ in 0..2 {
+            frame(
+                &context,
+                &mut view,
+                &mut editor,
+                vec![button(empty, true), button(empty, false)],
+            );
+        }
+        assert!(view.naming.is_some(), "the name box opened");
+        frame(&context, &mut view, &mut editor, Vec::new());
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![egui::Event::Text("Test bank".to_string())],
+        );
+        frame(&context, &mut view, &mut editor, vec![enter]);
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert!(view.naming.is_none(), "the name box closed");
+        let bank = editor.map().find(&resource_id("test-bank")).expect("added");
+        assert_eq!(bank.label(), "Test bank");
+    }
+
+    #[test]
+    fn tab_reaches_the_nodes_in_reading_order_and_space_activates_them() {
+        let context = egui::Context::default();
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        for _ in 0..3 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // The four toolbar buttons come first, then the canvas's background,
+        // then the top node: phone.
+        for _ in 0..6 {
+            frame(&context, &mut view, &mut editor, vec![key(egui::Key::Tab)]);
+        }
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![key(egui::Key::Space)],
+        );
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert_eq!(editor.role(&resource_id("phone")), Role::Initial);
     }
 
     fn resource_id(id: &str) -> ResourceId {

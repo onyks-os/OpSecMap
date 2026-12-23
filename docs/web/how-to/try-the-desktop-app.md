@@ -36,18 +36,28 @@ To build it from source instead, see
 
 ## A first map in five minutes
 
-1. Under **Resources**, add `test-email`, `test-phone`, `test-password-store`
-   and `test-recovery-sheet`, each with any label.
-2. Under **Routes**, add `email-login`: it reaches `test-email` and needs all of
-   `test-password-store` and `test-phone`.
-3. Add `email-recovery`: it reaches `test-email` and needs `test-recovery-sheet`.
-   The graph now shows two routes into `test-email`: they are alternatives.
-4. Under **Scenario**, mark `test-password-store` and `test-recovery-sheet` as
-   *available at start* and `test-phone` as *lost*. You can also click a
-   resource in the graph: each click moves it to the next role.
-5. The **Result** says `test-email` is accessible via `email-recovery`, and
-   lists `email-login` as blocked by the missing phone. The graph shows the
-   same with icons; the text and the icons never rely on color alone.
+1. Double-click the empty graph area and name a resource `Test email`. Do
+   the same for `Test phone`, `Test password manager` and `Test recovery
+   sheet`. The app makes an ID from each name, such as `test-email`. While
+   the map is empty, add the first resource under **Resources** on the left.
+2. Drag from `Test password manager` to `Test email`: this adds a route that
+   reaches the email with the password manager. Then drag `Test phone` onto
+   that route: the route now needs both.
+3. Drag from `Test recovery sheet` to `Test email`. The graph now shows two
+   routes into the email: they are alternatives.
+4. Click `Test password manager` and `Test recovery sheet` once each, to mark
+   them *available at start*, and `Test phone` twice, to mark it *lost*. Each
+   click moves a resource to the next role.
+5. The **Result** on the left says the email is accessible through the
+   recovery sheet, and lists the other route as blocked by the missing phone.
+   The graph shows the same with icons; the text and the icons never rely on
+   color alone.
+
+Right-click a resource or a route for everything else: rename it, set its role
+or documentation, stop needing a prerequisite, or remove it. Drag the
+background to move around, and zoom with Ctrl and the scroll wheel, a pinch,
+or the buttons above the graph. The forms on the left do the same with typed
+IDs.
 
 The **File** menu has **Save encrypted…**, which asks where to save and then
 for a password twice, and **Export as plain JSON…**, which writes the same map
@@ -58,9 +68,11 @@ another one or starting a new one asks first.
 ## Use it from the keyboard
 
 Every action is a button, menu or form field reachable with the Tab key, and
-screen readers such as Orca read them through AccessKit. The graph's resources
-can be clicked, but the **Resources**, **Routes**, **Scenario** and **Result**
-sections hold the same information as text.
+screen readers such as Orca read them through AccessKit. The graph's nodes are
+buttons too: Enter or Space changes a resource's role, and F2 renames the node
+that has focus. The **Resources**, **Routes**, **Scenario** and **Result**
+sections hold the same information as text, and add or remove anything the
+graph can.
 
 ## Tell us what you found
 

@@ -105,6 +105,24 @@ impl Canvas {
         self.glide = None;
     }
 
+    /// Where `point`, in scene units, was on the screen in the last frame,
+    /// computed as `egui::Scene` does: the view scaled to fit the screen and
+    /// centered on it.
+    #[must_use]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the tests use it; part of the future crate's API")
+    )]
+    pub fn to_screen(&self, point: Pos2) -> Pos2 {
+        let zoom = ZOOM.clamp(zoom_of(self.view, self.screen));
+        self.screen.center() + (point - self.view.center()) * zoom
+    }
+
+    /// Glides to show the whole content.
+    pub fn fit(&mut self, ui: &Ui) {
+        self.go_to(ui, fitted(self.content, self.screen));
+    }
+
     /// The current zoom; 1.0 is 100 %.
     #[must_use]
     pub fn zoom(&self) -> f32 {

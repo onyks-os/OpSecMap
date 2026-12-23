@@ -17,7 +17,7 @@ reviewed, use fictional maps.
 | `src/main.rs` | Starts the window, turns off core dumps, and installs an allocator that clears memory when it is freed. |
 | `src/editor.rs` | The map, the scenario's roles, the layout and the evaluation; every change goes through the library. Tested without a window. |
 | `src/panels.rs` | The warning, tables, forms, scenario and result as text: everything the graph shows, usable from the keyboard. |
-| `src/graph.rs` | The graph: the library's layout turned into cards and curves on the canvas; a click on a resource changes its role in the scenario. |
+| `src/graph.rs` | The graph: the library's layout turned into cards and curves on the canvas, and editing on it: click, double-click, drag to connect, right-click menus, F2. |
 | `src/flow.rs` | The canvas: pan, zoom, Fit, gliding view changes and a dotted background. Depends only on egui; it will become the `egui-rflow` crate. |
 | `src/theme.rs` | The dark and light palettes, spacing and text sizes, and the status colors for each palette. |
 | `src/files.rs` | The File menu: new, open, save encrypted, export as plain JSON, with the CLI's checks. |

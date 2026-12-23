@@ -124,6 +124,11 @@ tagged or published release yet.
   Ctrl+scroll or pinch, or use the zoom and Fit buttons. View changes glide
   unless animations are off, a new map is fitted in view, and a node added
   out of view brings the view to it. Hovering a node highlights its edges.
+- Editing the map on the egui app's graph: double-click the background to add
+  a resource, named and given an ID from its name; drag from one resource to
+  another to add a route, or onto a route to add a prerequisite; right-click
+  a node to rename it, set its role or documentation, drop a prerequisite or
+  remove it; F2 renames the focused node.
 - A dark and a light theme for the egui app, following the system, with
   status colors checked for contrast on both.
 - A source-only README with badges, example usage, and an AI-use disclosure.

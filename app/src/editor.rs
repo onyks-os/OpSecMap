@@ -193,6 +193,138 @@ impl Editor {
         self.change(|map| map.remove_route(id).map(drop).map_err(|e| e.to_string()))
     }
 
+    /// Adds a resource called `label`, with an ID made from it: the user of
+    /// the graph names things, and never types an ID. Returns the new ID.
+    pub fn create_resource(&mut self, label: &str) -> Result<ResourceId, String> {
+        let id = unique(&slug(label, "resource"), |candidate| {
+            self.map
+                .resources()
+                .iter()
+                .any(|r| r.id().as_str() == candidate)
+        });
+        self.add_resource(&id, label)?;
+        resource_id(&id)
+    }
+
+    /// Changes the label of a resource; its ID stays.
+    pub fn rename(&mut self, id: &ResourceId, label: &str) -> Outcome {
+        self.change(|map| map.rename(id, label.to_string()).map_err(|e| e.to_string()))
+    }
+
+    /// Adds a route that reaches `to` with `from` alone, as dragging from one
+    /// resource to another does. Its ID and label are made from the two.
+    pub fn connect(&mut self, from: &ResourceId, to: &ResourceId) -> Outcome {
+        if from == to {
+            return self.refuse("a resource cannot be its own prerequisite".to_string());
+        }
+        let exists = self.map.routes().iter().any(|route| {
+            route.target() == to && route.prerequisites() == std::slice::from_ref(from)
+        });
+        if exists {
+            return self.refuse(format!(
+                "a route to {} with {} alone already exists",
+                to.as_str(),
+                from.as_str()
+            ));
+        }
+        let base = format!("{}-to-{}", from.as_str(), to.as_str());
+        let id = unique(&slug(&base, "route"), |candidate| {
+            self.map
+                .routes()
+                .iter()
+                .any(|r| r.id().as_str() == candidate)
+        });
+        let label = format!("{} → {}", self.label_of(from), self.label_of(to));
+        self.add_route(&id, to.as_str(), std::slice::from_ref(from), &label)
+    }
+
+    /// Adds `resource` to the prerequisites of `route`: the route then needs
+    /// it too, as dropping a resource on a route does.
+    pub fn add_prerequisite(&mut self, route: &RouteId, resource: &ResourceId) -> Outcome {
+        self.rebuild_route(route, |_, target, prerequisites| {
+            if prerequisites.contains(resource) {
+                return Err(format!(
+                    "{} already needs {}",
+                    route.as_str(),
+                    resource.as_str()
+                ));
+            }
+            if target == resource {
+                return Err(format!(
+                    "{} cannot need the resource it reaches",
+                    route.as_str()
+                ));
+            }
+            prerequisites.push(resource.clone());
+            Ok(())
+        })
+    }
+
+    /// Removes `resource` from the prerequisites of `route`. The last one
+    /// cannot go: a route with nothing to need would always be open.
+    pub fn remove_prerequisite(&mut self, route: &RouteId, resource: &ResourceId) -> Outcome {
+        self.rebuild_route(route, |_, _, prerequisites| {
+            if prerequisites.len() == 1 {
+                return Err(format!(
+                    "{} needs at least one prerequisite: remove the route instead",
+                    route.as_str()
+                ));
+            }
+            prerequisites.retain(|p| p != resource);
+            Ok(())
+        })
+    }
+
+    /// Changes the label of a route; its ID stays.
+    pub fn rename_route(&mut self, route: &RouteId, new_label: &str) -> Outcome {
+        self.rebuild_route(route, |label, _, _| {
+            *label = new_label.to_string();
+            Ok(())
+        })
+    }
+
+    /// Replaces `route` with a copy changed by `edit`. The new route is built
+    /// and checked by the library before the old one is removed, so a refused
+    /// change leaves the map as it was.
+    fn rebuild_route(
+        &mut self,
+        route: &RouteId,
+        edit: impl FnOnce(&mut String, &ResourceId, &mut Vec<ResourceId>) -> Outcome,
+    ) -> Outcome {
+        let Some(old) = self.map.find_route(route) else {
+            return self.refuse(format!("route not found: {}", route.as_str()));
+        };
+        let (mut label, target, mut prerequisites) = (
+            old.label().to_string(),
+            old.target().clone(),
+            old.prerequisites().to_vec(),
+        );
+        if let Err(message) = edit(&mut label, &target, &mut prerequisites) {
+            return self.refuse(message);
+        }
+        self.change(|map| {
+            let new = Route::new(route.clone(), label, target, prerequisites)
+                .map_err(|e| e.to_string())?;
+            let old = map.remove_route(route).map_err(|e| e.to_string())?;
+            map.insert_route(new).map_err(|e| {
+                // Put the old route back, so the map is unchanged.
+                let _ = map.insert_route(old);
+                e.to_string()
+            })
+        })
+    }
+
+    /// The label of `id`, or the ID itself if it is not in the map.
+    fn label_of<'a>(&'a self, id: &'a ResourceId) -> &'a str {
+        self.map.find(id).map_or(id.as_str(), Resource::label)
+    }
+
+    /// Keeps `message` as the error to show, and returns it.
+    fn refuse(&mut self, message: String) -> Outcome {
+        self.error = Some(message.clone());
+        Err(message)
+    }
+
     /// Sets the role of `id` in the scenario and evaluates again. The roles
     /// are not part of the map, so this does not count as a change to save.
     pub fn set_role(&mut self, id: &ResourceId, role: Role) {
@@ -260,6 +392,39 @@ impl Editor {
     }
 }
 
+/// An ID made from `text`: lower case, letters and digits kept, every other
+/// run of characters turned into one `-`. `fallback` if nothing is left.
+#[must_use]
+pub fn slug(text: &str, fallback: &str) -> String {
+    let mut slug = String::new();
+    for c in text.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            slug.push(c);
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        fallback.to_string()
+    } else {
+        slug
+    }
+}
+
+/// `base`, or `base-2`, `base-3`… : the first that `taken` says is free.
+fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..=u32::MAX)
+        .map(|n| format!("{base}-{n}"))
+        .find(|candidate| !taken(candidate))
+        .unwrap_or_else(|| base.to_string())
+}
+
 fn resource_id(id: &str) -> Result<ResourceId, String> {
     ResourceId::new(id.to_string()).map_err(|e| e.to_string())
 }
@@ -271,7 +436,7 @@ mod tests {
         from_json, to_json, DocumentationCoverage, ResourceId, ResourceStatus, RouteId,
     };
 
-    use super::{Editor, Role};
+    use super::{slug, Editor, Role};
 
     fn id(value: &str) -> ResourceId {
         ResourceId::new(value.to_string()).expect("test ID must be valid")
@@ -406,5 +571,104 @@ mod tests {
         assert!(!editor.changed());
         assert_eq!(editor.role(&id("phone")), Role::NotAssumed);
         assert_eq!(editor.status(&id("phone")), ResourceStatus::Undetermined);
+    }
+
+    #[test]
+    fn slugs_keep_letters_and_digits() {
+        assert_eq!(slug("Test phone", "x"), "test-phone");
+        assert_eq!(slug("  Bank #2 (old) ", "x"), "bank-2-old");
+        assert_eq!(slug("Città", "x"), "città");
+        assert_eq!(slug("!!!", "resource"), "resource");
+    }
+
+    #[test]
+    fn created_resources_get_unique_ids_from_their_names() {
+        let mut editor = Editor::default();
+        let first = editor.create_resource("Test phone").expect("created");
+        let second = editor.create_resource("Test phone").expect("created");
+        assert_eq!(first.as_str(), "test-phone");
+        assert_eq!(second.as_str(), "test-phone-2");
+        assert_eq!(
+            editor.map().find(&second).map(opsecmap::Resource::label),
+            Some("Test phone")
+        );
+    }
+
+    #[test]
+    fn connecting_two_resources_adds_a_route() {
+        let mut editor = example();
+        let route_count = editor.map().routes().len();
+        editor
+            .connect(&id("phone"), &id("bank"))
+            .expect("connected");
+        assert_eq!(editor.map().routes().len(), route_count + 1);
+        let route = editor
+            .map()
+            .find_route(&RouteId::new("phone-to-bank".to_string()).expect("valid"))
+            .expect("route added");
+        assert_eq!(route.prerequisites(), [id("phone")]);
+        assert_eq!(route.label(), "Test phone → Test bank");
+        // The same connection again, or a resource to itself, is refused.
+        assert!(editor.connect(&id("phone"), &id("bank")).is_err());
+        assert!(editor.connect(&id("phone"), &id("phone")).is_err());
+        assert_eq!(editor.map().routes().len(), route_count + 1);
+        assert!(editor.error().is_some());
+    }
+
+    #[test]
+    fn prerequisites_are_added_and_removed_in_place() {
+        let mut editor = example();
+        let route = RouteId::new("email-recovery".to_string()).expect("valid");
+        editor
+            .add_prerequisite(&route, &id("phone"))
+            .expect("added");
+        let needs = |editor: &Editor| {
+            editor
+                .map()
+                .find_route(&route)
+                .map(|r| r.prerequisites().to_vec())
+                .expect("route kept")
+        };
+        assert_eq!(needs(&editor), [id("recovery-sheet"), id("phone")]);
+        assert!(editor.add_prerequisite(&route, &id("phone")).is_err());
+        assert!(
+            editor.add_prerequisite(&route, &id("email")).is_err(),
+            "its own target"
+        );
+        editor
+            .remove_prerequisite(&route, &id("recovery-sheet"))
+            .expect("removed");
+        assert_eq!(needs(&editor), [id("phone")]);
+        assert!(
+            editor.remove_prerequisite(&route, &id("phone")).is_err(),
+            "the last one"
+        );
+        assert_eq!(needs(&editor), [id("phone")]);
+    }
+
+    #[test]
+    fn resources_and_routes_are_renamed_but_keep_their_ids() {
+        let mut editor = example();
+        editor
+            .rename(&id("phone"), "Test old phone")
+            .expect("renamed");
+        assert_eq!(
+            editor
+                .map()
+                .find(&id("phone"))
+                .map(opsecmap::Resource::label),
+            Some("Test old phone")
+        );
+        assert!(editor.rename(&id("phone"), "   ").is_err());
+        let route = RouteId::new("email-login".to_string()).expect("valid");
+        editor
+            .rename_route(&route, "Test sign-in")
+            .expect("renamed");
+        assert_eq!(
+            editor.map().find_route(&route).map(opsecmap::Route::label),
+            Some("Test sign-in")
+        );
+        assert!(editor.rename_route(&route, "").is_err());
+        assert!(editor.changed());
     }
 }

@@ -59,7 +59,7 @@ pub fn describe(status: &ResourceStatus<'_>) -> (&'static str, String, Tone) {
     }
 }
 
-fn coverage_name(coverage: DocumentationCoverage) -> &'static str {
+pub fn coverage_name(coverage: DocumentationCoverage) -> &'static str {
     match coverage {
         DocumentationCoverage::Unknown => "unknown",
         DocumentationCoverage::Incomplete => "incomplete",
@@ -118,8 +118,9 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
             return;
         }
         ui.label(
-            "Click a resource to change its role: not assumed, available at start, lost. \
-             A dashed arrow closes a cycle and points back up.",
+            "Click a resource to change its role. Double-click the background to add a \
+             resource; drag from one resource to another to connect them; right-click for \
+             more. A dashed arrow closes a cycle and points back up.",
         );
         graph.show(ui, editor);
     });
