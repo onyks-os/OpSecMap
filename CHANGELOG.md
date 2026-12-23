@@ -129,6 +129,8 @@ tagged or published release yet.
   another to add a route, or onto a route to add a prerequisite; right-click
   a node to rename it, set its role or documentation, drop a prerequisite or
   remove it; F2 renames the focused node.
+- Nodes on the egui app's graph glide to their new place when the map
+  changes, and new ones fade in, unless animations are off.
 - A dark and a light theme for the egui app, following the system, with
   status colors checked for contrast on both.
 - A source-only README with badges, example usage, and an AI-use disclosure.

@@ -234,7 +234,7 @@ impl Editor {
                 .iter()
                 .any(|r| r.id().as_str() == candidate)
         });
-        let label = format!("{} → {}", self.label_of(from), self.label_of(to));
+        let label = format!("{} to {}", self.label_of(from), self.label_of(to));
         self.add_route(&id, to.as_str(), std::slice::from_ref(from), &label)
     }
 
@@ -607,7 +607,7 @@ mod tests {
             .find_route(&RouteId::new("phone-to-bank".to_string()).expect("valid"))
             .expect("route added");
         assert_eq!(route.prerequisites(), [id("phone")]);
-        assert_eq!(route.label(), "Test phone → Test bank");
+        assert_eq!(route.label(), "Test phone to Test bank");
         // The same connection again, or a resource to itself, is refused.
         assert!(editor.connect(&id("phone"), &id("bank")).is_err());
         assert!(editor.connect(&id("phone"), &id("phone")).is_err());

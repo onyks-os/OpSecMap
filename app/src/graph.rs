@@ -19,7 +19,7 @@ use eframe::egui::{
 use opsecmap::{DocumentationCoverage, Layout, Node, ResourceId, RouteId};
 
 use crate::editor::{Editor, Role};
-use crate::flow::{self, Canvas};
+use crate::flow::{self, Canvas, Motion};
 use crate::panels::{coverage_name, describe, role_name};
 use crate::theme;
 
@@ -139,6 +139,8 @@ pub struct GraphView {
     linking: Option<ResourceId>,
     /// The name being typed in the small box over the canvas.
     naming: Option<Naming>,
+    /// Where each node is drawn while it glides to a new place.
+    motion: Motion<Node>,
 }
 
 /// What a name typed over the canvas is for.
@@ -190,14 +192,28 @@ impl GraphView {
             self.canvas.fit_at_once();
             self.linking = None;
             self.naming = None;
+            self.motion.reset();
         }
         let content = flow::bounds(picture_size(editor.layout()));
         let linking = self.linking.clone();
+        let motion = &mut self.motion;
         let (background, (mut actions, linking)) = self.canvas.show(ui, content, |ui| {
-            let rects = place(editor.layout(), Pos2::ZERO);
+            let (now, animate) = (ui.input(|i| i.time), ui.style().animation_time > 0.0);
+            let (frames, moving) = motion.update(&place(editor.layout(), Pos2::ZERO), now, animate);
+            if moving {
+                ui.ctx().request_repaint();
+            }
+            let rects: HashMap<Node, Rect> = frames
+                .iter()
+                .map(|(node, frame)| (node.clone(), frame.rect))
+                .collect();
+            let opacity: HashMap<Node, f32> = frames
+                .into_iter()
+                .map(|(node, frame)| (node, frame.opacity))
+                .collect();
             let mut actions = Vec::new();
             let hit = interact(ui, &rects, editor, linking, &mut actions);
-            draw(ui, editor, &rects, hit.lit.as_ref());
+            draw(ui, editor, &rects, hit.lit.as_ref(), &opacity);
             if let (Some(from), Some(pointer)) = (&hit.linking, scene_pointer(ui)) {
                 if let Some(from) = rects.get(&Node::Resource(from.clone())) {
                     draw_link(ui, *from, pointer);
@@ -574,8 +590,17 @@ fn draw_link(ui: &Ui, from: Rect, tip: Pos2) {
 
 /// Draws the edges, then the nodes over their ends. The edges of `hovered`
 /// are highlighted, so its prerequisites and what it unlocks stand out.
-pub fn draw(ui: &Ui, editor: &Editor, rects: &HashMap<Node, Rect>, hovered: Option<&Node>) {
-    let painter = ui.painter();
+///
+/// `opacity` fades nodes that just appeared, and their edges; a node it
+/// does not list is opaque.
+pub fn draw(
+    ui: &Ui,
+    editor: &Editor,
+    rects: &HashMap<Node, Rect>,
+    hovered: Option<&Node>,
+    opacity: &HashMap<Node, f32>,
+) {
+    let opaque = |node: &Node| opacity.get(node).copied().unwrap_or(1.0);
     let visuals = ui.visuals();
     let accent = theme::accent(visuals);
     let quiet = visuals.weak_text_color().gamma_multiply(0.8);
@@ -593,6 +618,8 @@ pub fn draw(ui: &Ui, editor: &Editor, rects: &HashMap<Node, Rect>, hovered: Opti
         } else {
             Stroke::new(1.5, quiet)
         };
+        let mut painter = ui.painter().clone();
+        painter.multiply_opacity(opaque(&edge.from).min(opaque(&edge.to)));
         let points = curve(from, to, edge.reversed);
         let bezier =
             CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, line);
@@ -619,17 +646,25 @@ pub fn draw(ui: &Ui, editor: &Editor, rects: &HashMap<Node, Rect>, hovered: Opti
 
     for (node, rect) in rects {
         let lit = Some(node) == hovered;
+        let mut painter = ui.painter().clone();
+        painter.multiply_opacity(opaque(node));
         match node {
-            Node::Resource(id) => resource_card(ui, editor, id, *rect, lit),
-            Node::Route(id) => route_pill(ui, editor, id, *rect, lit),
+            Node::Resource(id) => resource_card(ui, &painter, editor, id, *rect, lit),
+            Node::Route(id) => route_pill(ui, &painter, editor, id, *rect, lit),
         }
     }
 }
 
 /// A resource: a card with a shadow, a colored bar on the left for its
 /// status, the status icon, the id and the label.
-fn resource_card(ui: &Ui, editor: &Editor, id: &ResourceId, rect: Rect, lit: bool) {
-    let painter = ui.painter();
+fn resource_card(
+    ui: &Ui,
+    painter: &egui::Painter,
+    editor: &Editor,
+    id: &ResourceId,
+    rect: Rect,
+    lit: bool,
+) {
     let visuals = ui.visuals();
     let (icon, _, tone) = describe(&editor.status(id));
     let color = theme::tone(visuals, tone);
@@ -688,7 +723,14 @@ fn resource_card(ui: &Ui, editor: &Editor, id: &ResourceId, rect: Rect, lit: boo
 
 /// A route: fully round, so it looks different from a resource even
 /// without color.
-fn route_pill(ui: &Ui, editor: &Editor, id: &RouteId, rect: Rect, lit: bool) {
+fn route_pill(
+    ui: &Ui,
+    painter: &egui::Painter,
+    editor: &Editor,
+    id: &RouteId,
+    rect: Rect,
+    lit: bool,
+) {
     let visuals = ui.visuals();
     let label = editor.map().find_route(id).map_or("", |r| r.label());
     #[allow(
@@ -702,14 +744,14 @@ fn route_pill(ui: &Ui, editor: &Editor, id: &RouteId, rect: Rect, lit: bool) {
     } else {
         visuals.widgets.noninteractive.bg_stroke
     };
-    ui.painter().rect(
+    painter.rect(
         rect,
         round,
         visuals.faint_bg_color,
         border,
         StrokeKind::Inside,
     );
-    ui.painter().text(
+    painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
         shorten(if label.is_empty() { id.as_str() } else { label }, 18),
@@ -864,7 +906,7 @@ mod tests {
                 let mut actions = Vec::new();
                 let hit = interact(ui, &rects, &editor, None, &mut actions);
                 assert!(actions.is_empty() && hit.linking.is_none());
-                draw(ui, &editor, &rects, hit.lit.as_ref());
+                draw(ui, &editor, &rects, hit.lit.as_ref(), &HashMap::new());
             });
             output.textures_delta.clear();
         }

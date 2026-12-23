@@ -13,11 +13,16 @@
 //!   animations off (`Style::animation_time` set to zero);
 //! * a dotted background that moves with the content, so panning is visible
 //!   even over empty space;
-//! * fitting the content when asked, never zooming in past 100 % to do so.
+//! * fitting the content when asked, never zooming in past 100 % to do so;
+//! * [`Motion`], which makes nodes glide to their new place when the layout
+//!   changes, and fade in when they are new.
 //!
 //! Inside, the content is drawn in *scene units*: one unit is one point at
 //! 100 % zoom. Dragging the background pans; Ctrl with the scroll wheel, or a
 //! pinch on a touchpad, zooms around the pointer; the scroll wheel alone pans.
+
+use std::collections::HashMap;
+use std::hash::Hash;
 
 use eframe::egui::{self, vec2, Align, Layout, Pos2, Rangef, Rect, Response, Shape, Ui, Vec2};
 
@@ -275,6 +280,113 @@ fn dots(ui: &Ui) {
     ui.painter().extend(shapes);
 }
 
+/// One node's movement: from where it was drawn to where it belongs now.
+#[derive(Debug, Clone, Copy)]
+struct Moving {
+    from: Rect,
+    to: Rect,
+    start: f64,
+    /// A node that just appeared fades in instead of moving.
+    new: bool,
+}
+
+/// Where each node is drawn, gliding to its new place when the layout
+/// changes, and fading in when it is new.
+///
+/// The caller gives the place each node belongs in this frame, by any key;
+/// [`Motion::update`] returns where to draw it and how opaque. A node that
+/// is gone is forgotten at once.
+#[derive(Debug)]
+pub struct Motion<K> {
+    nodes: HashMap<K, Moving>,
+}
+
+impl<K> Default for Motion<K> {
+    fn default() -> Self {
+        Motion {
+            nodes: HashMap::new(),
+        }
+    }
+}
+
+/// Where to draw a node in this frame, and its opacity from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    pub rect: Rect,
+    pub opacity: f32,
+}
+
+impl<K: Hash + Eq + Clone> Motion<K> {
+    /// Forgets every node: the next update places them all at once, as for
+    /// a map that was just opened.
+    pub fn reset(&mut self) {
+        self.nodes.clear();
+    }
+
+    /// Where to draw each node of `targets` at time `now`, in seconds.
+    /// With `animate` off, every node is at its place at once. `moving` is
+    /// true while any node is still on its way, to ask for another frame.
+    pub fn update(
+        &mut self,
+        targets: &HashMap<K, Rect>,
+        now: f64,
+        animate: bool,
+    ) -> (HashMap<K, Frame>, bool) {
+        let first = self.nodes.is_empty();
+        self.nodes.retain(|key, _| targets.contains_key(key));
+        let mut frames = HashMap::with_capacity(targets.len());
+        let mut moving = false;
+        for (key, &target) in targets {
+            let entry = self.nodes.entry(key.clone()).or_insert(Moving {
+                from: target,
+                to: target,
+                start: now,
+                new: !first,
+            });
+            if entry.to != target {
+                let (current, _) = entry.at(now);
+                *entry = Moving {
+                    from: current,
+                    to: target,
+                    start: now,
+                    new: false,
+                };
+            }
+            if !animate {
+                entry.from = target;
+                entry.new = false;
+            }
+            let (rect, t) = entry.at(now);
+            moving |= t < 1.0 && (entry.new || entry.from != entry.to);
+            let opacity = if entry.new { t } else { 1.0 };
+            frames.insert(key.clone(), Frame { rect, opacity });
+        }
+        (frames, moving)
+    }
+}
+
+impl Moving {
+    /// The rectangle at `now`, and how far along the movement is, 0 to 1.
+    fn at(&self, now: f64) -> (Rect, f32) {
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a fraction of a 0.3 s glide"
+        )]
+        let t = ((now - self.start) as f32 / GLIDE).clamp(0.0, 1.0);
+        let eased = ease_out(t);
+        if self.new {
+            // Grow from 85 % around the center while fading in.
+            let scale = 0.85 + 0.15 * eased;
+            (
+                Rect::from_center_size(self.to.center(), self.to.size() * scale),
+                t,
+            )
+        } else {
+            (lerp(self.from, self.to, eased), t)
+        }
+    }
+}
+
 /// The rectangle from the origin to `size`: the bounds of content drawn from
 /// the top-left corner of the scene.
 #[must_use]
@@ -321,6 +433,72 @@ mod tests {
         assert!(ease_out(0.5) > 0.5);
         let to = SCREEN.translate(vec2(100.0, 50.0));
         assert_eq!(lerp(SCREEN, to, 1.0), to);
+    }
+
+    fn targets(x: f32) -> HashMap<&'static str, Rect> {
+        HashMap::from([(
+            "a",
+            Rect::from_min_size(Pos2::new(x, 0.0), vec2(10.0, 10.0)),
+        )])
+    }
+
+    #[test]
+    fn the_first_layout_is_placed_at_once() {
+        let mut motion = Motion::default();
+        let (frames, moving) = motion.update(&targets(0.0), 0.0, true);
+        assert!(!moving);
+        assert_eq!(frames["a"].rect, targets(0.0)["a"]);
+        assert!((frames["a"].opacity - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_node_glides_to_its_new_place() {
+        let mut motion = Motion::default();
+        motion.update(&targets(0.0), 0.0, true);
+        let (frames, moving) = motion.update(&targets(100.0), 1.0, true);
+        assert!(moving);
+        assert!(frames["a"].rect.min.x.abs() < 1e-3, "starts where it was");
+        let (frames, _) = motion.update(&targets(100.0), 1.0 + f64::from(GLIDE) / 2.0, true);
+        let x = frames["a"].rect.min.x;
+        assert!(x > 50.0 && x < 100.0, "past halfway, eased: {x}");
+        let (frames, moving) = motion.update(&targets(100.0), 2.0, true);
+        assert!(!moving);
+        assert!((frames["a"].rect.min.x - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_new_node_fades_in_and_a_gone_one_is_forgotten() {
+        let mut motion = Motion::default();
+        motion.update(&targets(0.0), 0.0, true);
+        let mut more = targets(0.0);
+        more.insert(
+            "b",
+            Rect::from_min_size(Pos2::new(50.0, 0.0), vec2(10.0, 10.0)),
+        );
+        let (frames, moving) = motion.update(&more, 1.0, true);
+        assert!(moving);
+        assert!(frames["b"].opacity < 0.01);
+        assert!(frames["b"].rect.width() < 10.0);
+        let (frames, _) = motion.update(&more, 2.0, true);
+        assert!((frames["b"].opacity - 1.0).abs() < f32::EPSILON);
+        let (frames, _) = motion.update(&targets(0.0), 3.0, true);
+        assert!(!frames.contains_key("b"));
+        assert_eq!(motion.nodes.len(), 1);
+    }
+
+    #[test]
+    fn without_animations_everything_is_in_place_at_once() {
+        let mut motion = Motion::default();
+        motion.update(&targets(0.0), 0.0, false);
+        let mut more = targets(100.0);
+        more.insert(
+            "b",
+            Rect::from_min_size(Pos2::new(50.0, 0.0), vec2(10.0, 10.0)),
+        );
+        let (frames, moving) = motion.update(&more, 0.1, false);
+        assert!(!moving);
+        assert_eq!(frames["a"].rect, more["a"]);
+        assert!((frames["b"].opacity - 1.0).abs() < f32::EPSILON);
     }
 
     #[test]
