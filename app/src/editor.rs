@@ -54,6 +54,9 @@ pub struct Editor {
     evaluated: Option<(Scenario, Evaluation)>,
     error: Option<String>,
     changed: bool,
+    /// How many maps replaced the first one: the graph fits a new map in
+    /// view when this changes.
+    generation: u64,
 }
 
 impl Default for Editor {
@@ -76,6 +79,7 @@ impl Editor {
             evaluated: None,
             error: None,
             changed: false,
+            generation: 0,
         };
         editor.refresh();
         editor
@@ -129,7 +133,15 @@ impl Editor {
 
     /// Replaces the map with an opened one, and clears the scenario.
     pub fn replace_map(&mut self, map: DependencyMap) {
+        let generation = self.generation.wrapping_add(1);
         *self = Editor::with_map(map);
+        self.generation = generation;
+    }
+
+    /// Changes each time the map is replaced by a new or opened one.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Shows `message` as the current error, for failures outside the map

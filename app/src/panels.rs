@@ -8,11 +8,12 @@
 //! reader through AccessKit. Statuses always have an icon and a text, never a
 //! color alone.
 
-use eframe::egui::{self, Color32, RichText, Ui};
+use eframe::egui::{self, RichText, Ui};
 use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId};
 
 use crate::editor::{Editor, Role};
-use crate::graph;
+use crate::graph::GraphView;
+use crate::theme::{self, Tone};
 
 /// What the user is typing in the forms, kept between frames.
 #[derive(Debug, Default)]
@@ -33,27 +34,27 @@ enum Action {
     RemoveRoute(RouteId),
 }
 
-/// For a status: an icon, a text, and a color that is never the only clue.
+/// For a status: an icon, a text, and a tone whose color is never the only
+/// clue.
 #[must_use]
-pub fn describe(status: &ResourceStatus<'_>) -> (&'static str, String, Color32) {
-    const GREEN: Color32 = Color32::from_rgb(0x1a, 0x7f, 0x37);
-    const RED: Color32 = Color32::from_rgb(0xc0, 0x1c, 0x28);
-    const AMBER: Color32 = Color32::from_rgb(0xb0, 0x7a, 0x00);
+pub fn describe(status: &ResourceStatus<'_>) -> (&'static str, String, Tone) {
     match status {
-        ResourceStatus::Excluded => ("✕", "excluded by the scenario".to_string(), RED),
-        ResourceStatus::AvailableAtStart => ("●", "available at start".to_string(), GREEN),
-        ResourceStatus::AccessibleVia(route) => {
-            ("✓", format!("accessible via {}", route.as_str()), GREEN)
-        }
+        ResourceStatus::Excluded => ("✖", "excluded by the scenario".to_string(), Tone::Bad),
+        ResourceStatus::AvailableAtStart => ("🔑", "available at start".to_string(), Tone::Good),
+        ResourceStatus::AccessibleVia(route) => (
+            "✔",
+            format!("accessible via {}", route.as_str()),
+            Tone::Good,
+        ),
         ResourceStatus::NotAccessible => (
-            "⊘",
+            "⛔",
             "not accessible with the documented procedures".to_string(),
-            RED,
+            Tone::Bad,
         ),
         ResourceStatus::Undetermined => (
             "?",
             "undetermined: documentation incomplete or not declared".to_string(),
-            AMBER,
+            Tone::Warning,
         ),
     }
 }
@@ -75,7 +76,7 @@ pub fn role_name(role: Role) -> &'static str {
 }
 
 /// Draws the whole window.
-pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
+pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut GraphView) {
     egui::Panel::top("warning").show(ui, |ui| {
         ui.add_space(4.0);
         ui.label(
@@ -85,7 +86,7 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
             .strong(),
         );
         if let Some(error) = editor.error() {
-            ui.colored_label(Color32::from_rgb(0xc0, 0x1c, 0x28), format!("✕ {error}"));
+            ui.colored_label(theme::tone(ui.visuals(), Tone::Bad), format!("✖ {error}"));
         }
         ui.add_space(4.0);
     });
@@ -109,7 +110,8 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
             });
         });
 
-    egui::CentralPanel::default().show(ui, |ui| {
+    let canvas = egui::Frame::central_panel(ui.style()).fill(theme::canvas(ui.visuals()));
+    egui::CentralPanel::default().frame(canvas).show(ui, |ui| {
         if editor.map().is_empty() {
             ui.heading("Graph");
             ui.label("Add a resource on the left, or open a map from the File menu.");
@@ -119,10 +121,7 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
             "Click a resource to change its role: not assumed, available at start, lost. \
              A dashed arrow closes a cycle and points back up.",
         );
-        egui::ScrollArea::both().show(ui, |ui| {
-            let rects = graph::draw(ui, editor);
-            graph::handle_clicks(ui, &rects, editor);
-        });
+        graph.show(ui, editor);
     });
 }
 
@@ -366,7 +365,8 @@ fn result(ui: &mut Ui, editor: &Editor) {
     }
     ui.heading("Result");
     for resource in editor.map().resources() {
-        let (icon, text, color) = describe(&editor.status(resource.id()));
+        let (icon, text, tone) = describe(&editor.status(resource.id()));
+        let color = theme::tone(ui.visuals(), tone);
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(color, RichText::new(icon).strong());
             ui.monospace(resource.id().as_str());
@@ -417,5 +417,32 @@ mod tests {
         icons.sort_unstable();
         icons.dedup();
         assert_eq!(icons.len(), all.len(), "each status has its own icon");
+    }
+
+    /// The icons must exist in the fonts the app ships: a missing glyph is
+    /// drawn as an empty box, and the status would be told by color alone.
+    #[test]
+    fn every_icon_has_a_glyph() {
+        let context = eframe::egui::Context::default();
+        let mut output = context.run_ui(eframe::egui::RawInput::default(), |_| {});
+        output.textures_delta.clear();
+        let route = RouteId::new("test-route".to_string()).unwrap_or_else(|_| unreachable!());
+        let statuses = [
+            ResourceStatus::Excluded,
+            ResourceStatus::AvailableAtStart,
+            ResourceStatus::AccessibleVia(&route),
+            ResourceStatus::NotAccessible,
+            ResourceStatus::Undetermined,
+        ];
+        let font = eframe::egui::FontId::proportional(13.0);
+        context.fonts_mut(|fonts| {
+            for status in &statuses {
+                let icon = describe(status).0;
+                assert!(fonts.has_glyphs(&font, icon), "no glyph for {icon}");
+            }
+            for other in ["⚠", "⛶", "−", "•"] {
+                assert!(fonts.has_glyphs(&font, other), "no glyph for {other}");
+            }
+        });
     }
 }

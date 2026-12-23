@@ -1,6 +1,7 @@
 // Copyright (c) 2026 onyks-os
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! The graph: the library's layout turned into pixels, drawn, and clickable.
+//! The graph: the library's layout turned into scene units, drawn on the
+//! canvas, and clickable.
 //!
 //! The library decides which node goes in which layer and column, and which
 //! edges close a cycle; this module only turns that into rectangles and
@@ -10,13 +11,17 @@
 use std::collections::HashMap;
 
 use eframe::egui::{
-    self, epaint::CubicBezierShape, vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2,
+    self,
+    epaint::{CubicBezierShape, Shadow},
+    vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2,
 };
 use opsecmap::{Layout, Node, ResourceId, RouteId};
 
 use crate::editor::Editor;
+use crate::flow::{self, Canvas};
 use crate::panels::{describe, role_name};
+use crate::theme;
 
 /// The box of a resource.
 pub const RESOURCE: Vec2 = vec2(168.0, 44.0);
@@ -124,116 +129,51 @@ pub fn shorten(text: &str, max: usize) -> String {
     }
 }
 
-/// Draws the map's graph and returns where each node is, for the clicks.
-pub fn draw(ui: &mut Ui, editor: &Editor) -> HashMap<Node, Rect> {
-    let layout = editor.layout();
-    let (response, painter) = ui.allocate_painter(picture_size(layout), Sense::hover());
-    let rects = place(layout, response.rect.min);
-    let visuals = ui.visuals();
-    let line = Stroke::new(1.5, visuals.text_color());
-
-    // Edges first, so the boxes cover their ends.
-    for edge in layout.edges() {
-        let (Some(&from), Some(&to)) = (rects.get(&edge.from), rects.get(&edge.to)) else {
-            continue;
-        };
-        let points = curve(from, to, edge.reversed);
-        let bezier =
-            CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, line);
-        if edge.reversed {
-            painter.extend(Shape::dashed_line(
-                &bezier.flatten(Some(0.5)),
-                line,
-                6.0,
-                4.0,
-            ));
-        } else {
-            painter.add(bezier);
-        }
-        // The arrowhead points along the last part of the curve: down, or up
-        // for a reversed edge.
-        let tip = points[3];
-        let back = if edge.reversed { 8.0 } else { -8.0 };
-        painter.add(Shape::convex_polygon(
-            vec![tip, tip + vec2(-5.0, back), tip + vec2(5.0, back)],
-            visuals.text_color(),
-            Stroke::NONE,
-        ));
-    }
-
-    let fill = visuals.extreme_bg_color;
-    let text = visuals.strong_text_color();
-    for (node, rect) in &rects {
-        match node {
-            Node::Resource(id) => {
-                let (icon, _, color) = describe(&editor.status(id));
-                let label = editor.map().find(id).map_or("", |r| r.label());
-                painter.rect(
-                    *rect,
-                    CornerRadius::same(6),
-                    fill,
-                    Stroke::new(2.0, color),
-                    StrokeKind::Inside,
-                );
-                painter.text(
-                    rect.left_center() + vec2(8.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    icon,
-                    FontId::proportional(16.0),
-                    color,
-                );
-                painter.text(
-                    rect.center_top() + vec2(8.0, 13.0),
-                    Align2::CENTER_CENTER,
-                    shorten(id.as_str(), 18),
-                    FontId::monospace(12.0),
-                    text,
-                );
-                painter.text(
-                    rect.center_bottom() + vec2(8.0, -13.0),
-                    Align2::CENTER_CENTER,
-                    shorten(label, 20),
-                    FontId::proportional(11.0),
-                    visuals.text_color(),
-                );
-            }
-            Node::Route(id) => {
-                let label = editor.map().find_route(id).map_or("", |r| r.label());
-                // Fully round: a route looks different from a resource even
-                // without color.
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "the height is 30 px"
-                )]
-                let round = CornerRadius::same((rect.height() / 2.0) as u8);
-                painter.rect(
-                    *rect,
-                    round,
-                    fill,
-                    Stroke::new(1.0, visuals.text_color()),
-                    StrokeKind::Inside,
-                );
-                painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    shorten(if label.is_empty() { id.as_str() } else { label }, 18),
-                    FontId::proportional(11.0),
-                    text,
-                );
-            }
-        }
-    }
-    rects
+/// The graph's state between frames: the canvas's view, and which map it
+/// last fitted.
+#[derive(Debug, Default)]
+pub struct GraphView {
+    canvas: Canvas,
+    generation: u64,
 }
 
-/// Makes every resource clickable: a click moves it to its next role in the
-/// scenario, and the editor evaluates again. Hovering any node shows its full
-/// text, which the box may have shortened.
-pub fn handle_clicks(ui: &Ui, rects: &HashMap<Node, Rect>, editor: &mut Editor) {
-    let mut clicked: Option<ResourceId> = None;
+impl GraphView {
+    /// Shows the map's graph on a canvas that pans and zooms. A click on a
+    /// resource moves it to its next role in the scenario.
+    pub fn show(&mut self, ui: &mut Ui, editor: &mut Editor) {
+        if editor.generation() != self.generation {
+            self.generation = editor.generation();
+            self.canvas.fit_at_once();
+        }
+        let content = flow::bounds(picture_size(editor.layout()));
+        let (_, clicked) = self.canvas.show(ui, content, |ui| {
+            let rects = place(editor.layout(), Pos2::ZERO);
+            let hit = interact(ui, &rects, editor);
+            draw(ui, editor, &rects, hit.hovered.as_ref());
+            hit.clicked
+        });
+        if let Some(id) = clicked {
+            editor.cycle_role(&id);
+        }
+    }
+}
+
+/// What the pointer and the keyboard did to the nodes in this frame.
+#[derive(Debug, Default)]
+pub struct Hit {
+    /// The node under the pointer, or with keyboard focus.
+    pub hovered: Option<Node>,
+    /// The resource clicked, or activated with the keyboard.
+    pub clicked: Option<ResourceId>,
+}
+
+/// Makes every node respond: resources are buttons that change the
+/// scenario, routes show their full text. Screen readers get the same text
+/// as the tooltip.
+pub fn interact(ui: &Ui, rects: &HashMap<Node, Rect>, editor: &Editor) -> Hit {
+    let mut hit = Hit::default();
     for (node, rect) in rects {
-        match node {
+        let response = match node {
             Node::Resource(id) => {
                 // The id must be the same in every frame: egui finds the
                 // node's hover and focus state by it.
@@ -253,29 +193,166 @@ pub fn handle_clicks(ui: &Ui, rects: &HashMap<Node, Rect>, editor: &mut Editor) 
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, summary.clone())
                 });
-                if response.hovered() || response.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect.expand(3.0),
-                        CornerRadius::same(8),
-                        Stroke::new(2.0, ui.visuals().selection.stroke.color),
-                        StrokeKind::Outside,
-                    );
-                }
                 if response.clicked() {
-                    clicked = Some(id.clone());
+                    hit.clicked = Some(id.clone());
                 }
-                response.on_hover_text(summary);
+                response.on_hover_text(summary)
             }
-            Node::Route(id) => {
-                let response =
-                    ui.interact(*rect, ui.scope_id().with(("route", id)), Sense::hover());
-                response.on_hover_text(route_summary(editor, id));
-            }
+            Node::Route(id) => ui
+                .interact(*rect, ui.scope_id().with(("route", id)), Sense::hover())
+                .on_hover_text(route_summary(editor, id)),
+        };
+        if response.hovered() || response.has_focus() {
+            hit.hovered = Some(node.clone());
         }
     }
-    if let Some(id) = clicked {
-        editor.cycle_role(&id);
+    hit
+}
+
+/// Draws the edges, then the nodes over their ends. The edges of `hovered`
+/// are highlighted, so its prerequisites and what it unlocks stand out.
+pub fn draw(ui: &Ui, editor: &Editor, rects: &HashMap<Node, Rect>, hovered: Option<&Node>) {
+    let painter = ui.painter();
+    let visuals = ui.visuals();
+    let accent = theme::accent(visuals);
+    let quiet = visuals.weak_text_color().gamma_multiply(0.8);
+
+    // Highlighted edges last, so they cross over the others.
+    let mut edges: Vec<_> = editor.layout().edges().iter().collect();
+    edges.sort_by_key(|edge| Some(&edge.from) == hovered || Some(&edge.to) == hovered);
+    for edge in edges {
+        let (Some(&from), Some(&to)) = (rects.get(&edge.from), rects.get(&edge.to)) else {
+            continue;
+        };
+        let lit = Some(&edge.from) == hovered || Some(&edge.to) == hovered;
+        let line = if lit {
+            Stroke::new(2.5, accent)
+        } else {
+            Stroke::new(1.5, quiet)
+        };
+        let points = curve(from, to, edge.reversed);
+        let bezier =
+            CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, line);
+        if edge.reversed {
+            painter.extend(Shape::dashed_line(
+                &bezier.flatten(Some(0.5)),
+                line,
+                6.0,
+                4.0,
+            ));
+        } else {
+            painter.add(bezier);
+        }
+        // The arrowhead points along the last part of the curve: down, or up
+        // for a reversed edge.
+        let tip = points[3];
+        let back = if edge.reversed { 9.0 } else { -9.0 };
+        painter.add(Shape::convex_polygon(
+            vec![tip, tip + vec2(-5.0, back), tip + vec2(5.0, back)],
+            line.color,
+            Stroke::NONE,
+        ));
     }
+
+    for (node, rect) in rects {
+        let lit = Some(node) == hovered;
+        match node {
+            Node::Resource(id) => resource_card(ui, editor, id, *rect, lit),
+            Node::Route(id) => route_pill(ui, editor, id, *rect, lit),
+        }
+    }
+}
+
+/// A resource: a card with a shadow, a colored bar on the left for its
+/// status, the status icon, the id and the label.
+fn resource_card(ui: &Ui, editor: &Editor, id: &ResourceId, rect: Rect, lit: bool) {
+    let painter = ui.painter();
+    let visuals = ui.visuals();
+    let (icon, _, tone) = describe(&editor.status(id));
+    let color = theme::tone(visuals, tone);
+    let label = editor.map().find(id).map_or("", |r| r.label());
+    let round = CornerRadius::same(8);
+
+    let shadow = Shadow {
+        offset: [0, 2],
+        blur: 10,
+        spread: 0,
+        color: Color32::from_black_alpha(if visuals.dark_mode { 110 } else { 30 }),
+    };
+    painter.add(shadow.as_shape(rect, round));
+    let border = if lit {
+        Stroke::new(2.0, theme::accent(visuals))
+    } else {
+        visuals.widgets.noninteractive.bg_stroke
+    };
+    painter.rect(rect, round, visuals.window_fill, border, StrokeKind::Inside);
+    painter.rect_filled(
+        Rect::from_min_size(rect.min, vec2(5.0, rect.height())),
+        CornerRadius {
+            nw: 8,
+            sw: 8,
+            ne: 0,
+            se: 0,
+        },
+        color,
+    );
+
+    let badge = rect.left_center() + vec2(24.0, 0.0);
+    painter.circle_filled(badge, 11.0, color.gamma_multiply(0.18));
+    painter.text(
+        badge,
+        Align2::CENTER_CENTER,
+        icon,
+        FontId::proportional(13.0),
+        color,
+    );
+    let left = rect.left() + 42.0;
+    painter.text(
+        Pos2::new(left, rect.top() + 14.0),
+        Align2::LEFT_CENTER,
+        shorten(id.as_str(), 16),
+        FontId::monospace(12.0),
+        visuals.strong_text_color(),
+    );
+    painter.text(
+        Pos2::new(left, rect.bottom() - 13.0),
+        Align2::LEFT_CENTER,
+        shorten(label, 18),
+        FontId::proportional(11.0),
+        visuals.weak_text_color(),
+    );
+}
+
+/// A route: fully round, so it looks different from a resource even
+/// without color.
+fn route_pill(ui: &Ui, editor: &Editor, id: &RouteId, rect: Rect, lit: bool) {
+    let visuals = ui.visuals();
+    let label = editor.map().find_route(id).map_or("", |r| r.label());
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the height is 30 px"
+    )]
+    let round = CornerRadius::same((rect.height() / 2.0) as u8);
+    let border = if lit {
+        Stroke::new(2.0, theme::accent(visuals))
+    } else {
+        visuals.widgets.noninteractive.bg_stroke
+    };
+    ui.painter().rect(
+        rect,
+        round,
+        visuals.faint_bg_color,
+        border,
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        shorten(if label.is_empty() { id.as_str() } else { label }, 18),
+        FontId::proportional(11.0),
+        visuals.text_color(),
+    );
 }
 
 fn route_summary(editor: &Editor, id: &RouteId) -> String {
@@ -408,19 +485,42 @@ mod tests {
         let phone = ResourceId::new("phone".to_string()).unwrap();
         editor.cycle_role(&phone);
         assert_eq!(editor.role(&phone), Role::Initial);
-        assert_eq!(describe(&editor.status(&resource_id("email"))).0, "✓");
+        assert_eq!(describe(&editor.status(&resource_id("email"))).0, "✔");
     }
 
     #[test]
     fn the_graph_draws_without_a_window() {
         let mut editor = chain();
+        let mut view = GraphView::default();
         let context = egui::Context::default();
-        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            let rects = draw(ui, &editor);
-            assert_eq!(rects.len(), 3);
-            handle_clicks(ui, &rects, &mut editor);
-        });
-        output.textures_delta.clear();
+        for _ in 0..2 {
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                view.show(ui, &mut editor);
+                let rects = place(editor.layout(), Pos2::ZERO);
+                assert_eq!(rects.len(), 3);
+                let hit = interact(ui, &rects, &editor);
+                assert!(hit.clicked.is_none());
+                draw(ui, &editor, &rects, hit.hovered.as_ref());
+            });
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn a_new_map_is_fitted_again() {
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        let context = egui::Context::default();
+        let frame = |editor: &mut Editor, view: &mut GraphView| {
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| view.show(ui, editor));
+            output.textures_delta.clear();
+        };
+        frame(&mut editor, &mut view);
+        assert_eq!(view.generation, 0);
+        editor.replace_map(opsecmap::DependencyMap::new());
+        frame(&mut editor, &mut view);
+        assert_eq!(view.generation, editor.generation());
+        assert_ne!(view.generation, 0);
     }
 
     fn resource_id(id: &str) -> ResourceId {

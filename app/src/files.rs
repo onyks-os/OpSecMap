@@ -151,7 +151,7 @@ impl Files {
             }
         });
         if editor.changed() {
-            ui.label("● unsaved changes");
+            ui.label("• unsaved changes");
         }
         if let Some(notice) = &self.notice {
             ui.label(notice);

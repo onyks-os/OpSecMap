@@ -120,6 +120,12 @@ tagged or published release yet.
 - A Flatpak of the egui app, built by CI for testers with no file or network
   permission, and the guide "Try the desktop app". The feedback form now
   covers both the app and the preview.
+- The egui app's graph on a canvas that pans and zooms: drag the background,
+  Ctrl+scroll or pinch, or use the zoom and Fit buttons. View changes glide
+  unless animations are off, a new map is fitted in view, and a node added
+  out of view brings the view to it. Hovering a node highlights its edges.
+- A dark and a light theme for the egui app, following the system, with
+  status colors checked for contrast on both.
 - A source-only README with badges, example usage, and an AI-use disclosure.
 - Unit tests for resource, map and route invariants.
 - A project logo in the README.
@@ -167,6 +173,10 @@ tagged or published release yet.
   read, and the tracked editor settings.
 
 ### Fixed
+
+- The egui app's status icons and warning sign showed as empty boxes: egui
+  0.38 no longer ships symbol fonts by default. The app turns them on and
+  uses only icons those fonts have, and a test checks every icon.
 
 - `make fuzz`, and the weekly fuzzing workflow, ran no tests: its name filter
   matched none. It now runs the property tests of the library and of the CLI

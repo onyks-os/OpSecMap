@@ -2143,6 +2143,7 @@ name = "opsecmap-app"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "egui",
  "opsecmap",
  "rfd",
  "rustix 1.1.6",

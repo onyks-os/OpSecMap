@@ -12,9 +12,11 @@
 
 mod editor;
 mod files;
+mod flow;
 mod graph;
 mod panels;
 mod secret;
+mod theme;
 
 use editor::Editor;
 use eframe::egui;
@@ -32,6 +34,7 @@ static ALLOCATOR: ZeroAlloc<std::alloc::System> = ZeroAlloc(std::alloc::System);
 struct App {
     editor: Editor,
     forms: panels::Forms,
+    graph: graph::GraphView,
     files: files::Files,
 }
 
@@ -40,7 +43,7 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| self.files.menu(ui, &mut self.editor));
         });
-        panels::show(ui, &mut self.editor, &mut self.forms);
+        panels::show(ui, &mut self.editor, &mut self.forms, &mut self.graph);
         self.files.dialogs(ui.ctx(), &mut self.editor);
     }
 }
@@ -69,6 +72,9 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "OpSecMap",
         options,
-        Box::new(|_creation| Ok(Box::<App>::default())),
+        Box::new(|creation| {
+            theme::install(&creation.egui_ctx);
+            Ok(Box::<App>::default())
+        }),
     )
 }

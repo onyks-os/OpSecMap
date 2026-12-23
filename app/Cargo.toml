@@ -25,6 +25,9 @@ eframe = { version = "0.38", default-features = false, features = [
     "wayland",
     "x11",
 ] }
+# The same egui as eframe's, only to turn on the icon fonts: since 0.38 the
+# default fonts have no ⚠, ✓, ⊘ or ✕, and the statuses need their icons.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 opsecmap = { path = ".." }
 rfd = "0.18"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
