@@ -4,7 +4,7 @@
 //!
 //! The library decides which node goes in which layer and column, and which
 //! edges close a cycle; this module only turns that into rectangles and
-//! curves, as `desktop/src/lib/graph.js` does for the preview. egui draws
+//! curves. egui draws
 //! text as text, never as markup, so a label cannot inject anything.
 
 use std::collections::HashMap;

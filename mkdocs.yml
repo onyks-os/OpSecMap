@@ -82,7 +82,6 @@ nav:
       - Overview: how-to/index.md
       - Harden your computer: how-to/harden-your-computer.md
       - Try the desktop app: how-to/try-the-desktop-app.md
-      - Try the desktop preview: how-to/try-the-desktop-preview.md
   - Explanation:
       - Architecture: explanation/architecture.md
   - Reference:

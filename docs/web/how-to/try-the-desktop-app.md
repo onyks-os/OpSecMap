@@ -3,8 +3,8 @@
 The desktop app is the window meant for real maps once the encryption has been
 reviewed: it draws the map as a graph, lets you edit it with forms, evaluates
 scenarios as you change them, and opens and saves the same files as the command
-line. Unlike the [preview](try-the-desktop-preview.md), it has no web view, so
-it can clear passwords and decrypted maps from memory.
+line. It has no web view, so it can clear passwords and decrypted maps from
+memory.
 
 !!! warning "Fictional maps only, for now"
     The app is in development and the encryption has not been independently
@@ -51,8 +51,8 @@ To build it from source instead, see
 
 The **File** menu has **Save encrypted…**, which asks where to save and then
 for a password twice, and **Export as plain JSON…**, which writes the same map
-as readable text, not encrypted. Files open in the command line and in the
-preview, and the other way round. If the map has unsaved changes, opening
+as readable text, not encrypted. Files open in the command line, and the other
+way round. If the map has unsaved changes, opening
 another one or starting a new one asks first.
 
 ## Use it from the keyboard
@@ -64,8 +64,7 @@ sections hold the same information as text.
 
 ## Tell us what you found
 
-[Open a feedback issue](https://github.com/onyks-os/OpSecMap/issues/new?template=preview_feedback.yml)
-and say you used the desktop app. Describe what you did with fictional
+[Open a feedback issue](https://github.com/onyks-os/OpSecMap/issues/new?template=app_feedback.yml). Describe what you did with fictional
 resources: never post a real map, a screenshot of one, or a password. A
 vulnerability goes through the private channel in the
 [security policy](https://github.com/onyks-os/OpSecMap/blob/main/SECURITY.md)

@@ -7,7 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## Status
 
-Accepted during 0.1.0 development
+Accepted during 0.1.0 development. The preview was retired by
+[ADR 0004](0004-retire-the-tauri-preview.md); the rest stands.
 
 ## Context
 

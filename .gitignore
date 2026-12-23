@@ -53,13 +53,6 @@ packaging/flatpak-app/cargo-sources.json
 dist/
 
 # ---------------------------------------------------------------------------
-# Desktop preview app (desktop/)
-# ---------------------------------------------------------------------------
-desktop/node_modules/
-desktop/dist/
-desktop/src-tauri/target/
-# Written by tauri-build on every build.
-desktop/src-tauri/gen/
 
 # ---------------------------------------------------------------------------
 # egui app (app/)

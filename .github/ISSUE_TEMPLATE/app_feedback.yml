@@ -1,12 +1,12 @@
-name: 🧪 Desktop app or preview feedback
-description: Tell us how the desktop app or the desktop preview worked for you
-title: "[Preview] "
+name: 🧪 Desktop app feedback
+description: Tell us how the desktop app worked for you
+title: "[App] "
 labels: ["triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for trying the desktop app or the preview. Use only fictional resources: never post your
+        Thank you for trying the desktop app. Use only fictional resources: never post your
         real accounts, devices, a screenshot of a real map, or a password. Report a
         vulnerability privately, as described in SECURITY.md, not here.
 
@@ -14,8 +14,8 @@ body:
     id: system
     attributes:
       label: System
-      description: Distribution and version, which window you tried (desktop app or preview), and how you installed it (Flatpak or .deb from CI, or built from source).
-      placeholder: Ubuntu 26.04, .deb from CI run 1234
+      description: Distribution and version, and how you installed the app (Flatpak from CI, or built from source).
+      placeholder: Fedora 44, Flatpak from CI run 1234
     validations:
       required: true
 

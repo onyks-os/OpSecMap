@@ -157,6 +157,10 @@ tagged or published release yet.
 
 ### Removed
 
+- The Tauri desktop preview in `desktop/`, with its CI job, Dependabot
+  entries, `.deb` test build and guide: the egui app does everything it did
+  and also clears secrets from memory (ADR 0004). The feedback form now covers
+  the egui app only.
 - The stale-issue workflow, which would close unanswered reports on a project
   with one maintainer.
 - `.env.example`, which documented an environment variable the program never

@@ -83,8 +83,6 @@ jobs:
         run: cargo install cargo-audit --locked
       - name: Audit Cargo.lock
         run: cargo audit
-      - name: Audit the desktop app's Cargo.lock
-        run: cargo audit --file desktop/src-tauri/Cargo.lock
       - name: Audit the egui app's Cargo.lock
         run: cargo audit --file app/Cargo.lock
 
@@ -137,64 +135,3 @@ jobs:
       - name: Release build
         run: cargo build --release
 
-  desktop:
-    name: Desktop preview
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the system libraries Tauri links on Linux
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
-
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: desktop/src-tauri
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
-      - name: Install npm packages from the lock file
-        run: npm ci --no-fund
-      - name: npm audit
-        run: npm audit
-      - name: npm licenses
-        run: npm run licenses
-
-      - name: rustfmt
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - name: Clippy
-        # The web assets must exist before the crate compiles.
-        run: |
-          npm run build
-          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - name: Tests
-        run: |
-          npm test
-          cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Build the app and its Debian package
-        run: npm run tauri build -- --bundles deb
-
-      - name: Upload the package for testers
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: opsecmap-preview-linux
-          path: desktop/src-tauri/target/release/bundle/deb/*.deb
-          if-no-files-found: error
-          retention-days: 30

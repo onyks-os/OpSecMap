@@ -37,9 +37,10 @@ OpSec dependency map.
 
 - Interactive visualization over the same domain model and evaluator
   ([ADR 0003](docs/decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md)):
-  a graph layout computed by the library, then a preview desktop app built with
-  Tauri for testers using fictional maps, then a desktop app built with egui
-  that clears the password and the map from memory.
+  a graph layout computed by the library, then a desktop app built with egui
+  that clears the password and the map from memory. The Tauri preview that
+  came first was retired
+  ([ADR 0004](docs/decisions/0004-retire-the-tauri-preview.md)).
 - Packaging and release workflows for supported platforms.
 
 ## Explicitly out of scope

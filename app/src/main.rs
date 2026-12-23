@@ -4,7 +4,7 @@
 //!
 //! Every rule stays in the library: layout, statuses, encryption and files.
 //! This binary draws what the library computes and passes on what the user
-//! does (ADR 0003). Unlike the Tauri preview, there is no web view, so
+//! does (ADR 0003). There is no web view, so
 //! passwords and decrypted maps live only in buffers the app can clear.
 
 // No console window behind the app on Windows release builds.
