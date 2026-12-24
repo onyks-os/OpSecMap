@@ -893,7 +893,8 @@ dependencies = [
 [[package]]
 name = "egui-rflow"
 version = "0.1.0"
-source = "git+https://github.com/onyks-os/egui-rflow?rev=25c753b62e052102d557ede172b9308c6797ee56#25c753b62e052102d557ede172b9308c6797ee56"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8c2e2982ae2036f619745bdee2bf234b0e68365787abcb036002801a4d0745e"
 dependencies = [
  "egui",
 ]
