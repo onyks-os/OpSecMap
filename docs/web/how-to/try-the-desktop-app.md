@@ -64,8 +64,10 @@ add until the map matches yours.
 Right-click a resource or a route for everything else: rename it, set its role
 or documentation, stop needing a prerequisite, or remove it. Drag the
 background to move around, and zoom with Ctrl and the scroll wheel, a pinch,
-or the buttons above the graph. The forms on the left do the same with typed
-IDs.
+or the buttons above the graph. The forms on the left do the same from the
+keyboard: type only a name, and the app makes the ID, showing it in grey
+before you add; for a route, choosing what it reaches and what it needs is
+enough, and the name is made from them. Type an ID only to choose your own.
 
 The **File** menu has **Save encrypted…**, which asks where to save and then
 for a password twice, and **Export as plain JSON…**, which writes the same map

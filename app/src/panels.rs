@@ -196,19 +196,39 @@ fn resources(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
 }
 
 /// A text field with a visible label that screen readers announce with it.
-fn field(ui: &mut Ui, label: &str, text: &mut String) {
+/// `hint` shows in grey while it is empty.
+fn field(ui: &mut Ui, label: &str, text: &mut String, hint: &str) {
     let label = ui.label(label);
-    ui.add(egui::TextEdit::singleline(text).desired_width(140.0))
+    let edit = ui
+        .add(
+            egui::TextEdit::singleline(text)
+                .desired_width(140.0)
+                .hint_text(hint),
+        )
         .labelled_by(label.id);
+    // The field is narrow: the whole hint shows on hover.
+    if text.is_empty() && !hint.is_empty() {
+        edit.on_hover_text(hint);
+    }
+}
+
+/// The grey hint of an optional ID field: the ID it will get if left blank.
+fn automatic(id: &str) -> String {
+    format!("automatic: {id}")
 }
 
 fn add_resource(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
     ui.horizontal_wrapped(|ui| {
-        field(ui, "ID", &mut forms.resource_id);
-        field(ui, "Label", &mut forms.resource_label);
+        field(ui, "Name", &mut forms.resource_label, "e.g. Test phone");
+        let hint = if forms.resource_label.trim().is_empty() {
+            "optional".to_string()
+        } else {
+            automatic(&editor.resource_id_for(forms.resource_label.trim()))
+        };
+        field(ui, "ID", &mut forms.resource_id, &hint);
         if ui.button("Add resource").clicked()
             && editor
-                .add_resource(forms.resource_id.trim(), &forms.resource_label)
+                .add_named_resource(&forms.resource_id, &forms.resource_label)
                 .is_ok()
         {
             forms.resource_id.clear();
@@ -236,13 +256,19 @@ fn routes(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
             for route in editor.map().routes() {
                 ui.monospace(route.id().as_str())
                     .on_hover_text(route.label());
-                ui.monospace(route.target().as_str());
+                ui.label(editor.label_of(route.target()))
+                    .on_hover_text(route.target().as_str());
                 let needs: Vec<&str> = route
+                    .prerequisites()
+                    .iter()
+                    .map(|id| editor.label_of(id))
+                    .collect();
+                let ids: Vec<&str> = route
                     .prerequisites()
                     .iter()
                     .map(ResourceId::as_str)
                     .collect();
-                ui.label(needs.join(" + "));
+                ui.label(needs.join(" + ")).on_hover_text(ids.join(" + "));
                 if ui
                     .button("Remove")
                     .on_hover_text(format!("Remove route {}", route.id().as_str()))
@@ -260,25 +286,22 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        field(ui, "ID", &mut forms.route_id);
-        field(ui, "Label", &mut forms.route_label);
-    });
-    ui.horizontal_wrapped(|ui| {
         ui.label("Reaches");
+        let chosen = forms
+            .route_target
+            .as_ref()
+            .map_or("choose…", |id| editor.label_of(id))
+            .to_string();
         egui::ComboBox::from_id_salt("route target")
-            .selected_text(
-                forms
-                    .route_target
-                    .as_ref()
-                    .map_or("choose…", ResourceId::as_str),
-            )
+            .selected_text(chosen)
             .show_ui(ui, |ui| {
                 for resource in editor.map().resources() {
                     ui.selectable_value(
                         &mut forms.route_target,
                         Some(resource.id().clone()),
-                        resource.id().as_str(),
-                    );
+                        editor.label_of(resource.id()),
+                    )
+                    .on_hover_text(resource.id().as_str());
                 }
             });
     });
@@ -287,7 +310,11 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
         for resource in editor.map().resources() {
             let id = resource.id();
             let mut checked = forms.route_prerequisites.contains(id);
-            if ui.checkbox(&mut checked, id.as_str()).changed() {
+            if ui
+                .checkbox(&mut checked, editor.label_of(id))
+                .on_hover_text(id.as_str())
+                .changed()
+            {
                 if checked {
                     forms.route_prerequisites.push(id.clone());
                 } else {
@@ -296,35 +323,49 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
             }
         }
     });
-    if ui.button("Add route").clicked() {
-        let target = forms
-            .route_target
-            .as_ref()
-            .map_or("", ResourceId::as_str)
-            .to_string();
-        // Prerequisites in map order, whatever order they were ticked in.
-        let prerequisites: Vec<ResourceId> = editor
-            .map()
-            .resources()
-            .iter()
-            .map(|r| r.id().clone())
-            .filter(|id| forms.route_prerequisites.contains(id))
-            .collect();
-        if editor
-            .add_route(
-                forms.route_id.trim(),
-                &target,
-                &prerequisites,
+    // Prerequisites in map order, whatever order they were ticked in.
+    let prerequisites: Vec<ResourceId> = editor
+        .map()
+        .resources()
+        .iter()
+        .map(|r| r.id().clone())
+        .filter(|id| forms.route_prerequisites.contains(id))
+        .collect();
+    let label = match (&forms.route_target, forms.route_label.trim()) {
+        (Some(target), "") if !prerequisites.is_empty() => {
+            editor.route_label_for(target, &prerequisites)
+        }
+        (_, typed) => typed.to_string(),
+    };
+    ui.horizontal_wrapped(|ui| {
+        let name_hint = if forms.route_label.trim().is_empty() && !label.is_empty() {
+            automatic(&label)
+        } else {
+            "optional".to_string()
+        };
+        field(ui, "Name", &mut forms.route_label, &name_hint);
+        let id_hint = if label.is_empty() {
+            "optional".to_string()
+        } else {
+            automatic(&editor.route_id_for(&label))
+        };
+        field(ui, "ID", &mut forms.route_id, &id_hint);
+    });
+    if ui.button("Add route").clicked()
+        && editor
+            .add_named_route(
+                &forms.route_id,
                 &forms.route_label,
+                forms.route_target.as_ref(),
+                &prerequisites,
             )
             .is_ok()
-        {
-            *forms = Forms {
-                resource_id: std::mem::take(&mut forms.resource_id),
-                resource_label: std::mem::take(&mut forms.resource_label),
-                ..Forms::default()
-            };
-        }
+    {
+        *forms = Forms {
+            resource_id: std::mem::take(&mut forms.resource_id),
+            resource_label: std::mem::take(&mut forms.resource_label),
+            ..Forms::default()
+        };
     }
 }
 

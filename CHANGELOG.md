@@ -129,6 +129,10 @@ tagged or published release yet.
   another to add a route, or onto a route to add a prerequisite; right-click
   a node to rename it, set its role or documentation, drop a prerequisite or
   remove it; F2 renames the focused node.
+- The egui app's side forms ask for a name, not an ID: the ID is made from
+  the name and shown in grey before adding, and can still be typed. A route
+  needs only what it reaches and what it needs; its name is made from them.
+  The forms and the routes table show names, with IDs on hover.
 - Starter templates in the egui app: an empty map shows the common accounts
   and devices (email, bank, cloud, password manager, authenticator app,
   phone number) as buttons, and the new Add menu has them all. Each one adds

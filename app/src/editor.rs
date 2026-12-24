@@ -198,14 +198,78 @@ impl Editor {
     /// Adds a resource called `label`, with an ID made from it: the user of
     /// the graph names things, and never types an ID. Returns the new ID.
     pub fn create_resource(&mut self, label: &str) -> Result<ResourceId, String> {
-        let id = unique(&slug(label, "resource"), |candidate| {
+        let id = self.resource_id_for(label);
+        self.add_resource(&id, label)?;
+        resource_id(&id)
+    }
+
+    /// The ID [`Editor::create_resource`] would give a resource called
+    /// `label`: made from it, and not taken yet.
+    #[must_use]
+    pub fn resource_id_for(&self, label: &str) -> String {
+        unique(&slug(label, "resource"), |candidate| {
             self.map
                 .resources()
                 .iter()
                 .any(|r| r.id().as_str() == candidate)
-        });
-        self.add_resource(&id, label)?;
-        resource_id(&id)
+        })
+    }
+
+    /// Adds a resource from the side form: `label` is required, `id` is
+    /// made from it when left blank.
+    pub fn add_named_resource(&mut self, id: &str, label: &str) -> Outcome {
+        match (id.trim(), label.trim()) {
+            ("", "") => self.refuse("type a name for the resource".to_string()),
+            ("", _) => self.create_resource(label.trim()).map(drop),
+            (id, _) => self.add_resource(id, label.trim()),
+        }
+    }
+
+    /// The label a route gets when none is typed: what it needs, then what
+    /// it reaches, as in "Phone + Password manager to Email".
+    #[must_use]
+    pub fn route_label_for(&self, target: &ResourceId, prerequisites: &[ResourceId]) -> String {
+        let needs: Vec<&str> = prerequisites.iter().map(|p| self.label_of(p)).collect();
+        format!("{} to {}", needs.join(" + "), self.label_of(target))
+    }
+
+    /// The ID a route gets when none is typed: made from `label`, and not
+    /// taken yet.
+    #[must_use]
+    pub fn route_id_for(&self, label: &str) -> String {
+        unique(&slug(label, "route"), |candidate| {
+            self.map
+                .routes()
+                .iter()
+                .any(|r| r.id().as_str() == candidate)
+        })
+    }
+
+    /// Adds a route from the side form. Only `target` and `prerequisites`
+    /// are required: a blank `label` is made from them, and a blank `id`
+    /// from the label.
+    pub fn add_named_route(
+        &mut self,
+        id: &str,
+        label: &str,
+        target: Option<&ResourceId>,
+        prerequisites: &[ResourceId],
+    ) -> Outcome {
+        let Some(target) = target else {
+            return self.refuse("choose the resource the route reaches".to_string());
+        };
+        if prerequisites.is_empty() {
+            return self.refuse("tick at least one resource the route needs".to_string());
+        }
+        let label = match label.trim() {
+            "" => self.route_label_for(target, prerequisites),
+            typed => typed.to_string(),
+        };
+        let id = match id.trim() {
+            "" => self.route_id_for(&label),
+            typed => typed.to_string(),
+        };
+        self.add_route(&id, target.as_str(), prerequisites, &label)
     }
 
     /// Adds `template` and what it needs (see [`templates`]), keeping every
@@ -387,7 +451,9 @@ impl Editor {
     }
 
     /// The label of `id`, or the ID itself if it is not in the map.
-    fn label_of<'a>(&'a self, id: &'a ResourceId) -> &'a str {
+    /// The label of resource `id`, or the ID itself if it has none.
+    #[must_use]
+    pub fn label_of<'a>(&'a self, id: &'a ResourceId) -> &'a str {
         self.map.find(id).map_or(id.as_str(), Resource::label)
     }
 
@@ -798,5 +864,47 @@ mod tests {
                 .map(opsecmap::Resource::label),
             Some("Test old phone")
         );
+    }
+
+    #[test]
+    fn the_side_form_needs_only_a_name_for_a_resource() {
+        let mut editor = Editor::default();
+        assert_eq!(editor.resource_id_for("Test phone"), "test-phone");
+        editor
+            .add_named_resource(" ", " Test phone ")
+            .expect("added");
+        assert_eq!(editor.label_of(&id("test-phone")), "Test phone");
+        assert_eq!(editor.resource_id_for("Test phone"), "test-phone-2");
+        editor
+            .add_named_resource("old", "Test phone")
+            .expect("typed ID kept");
+        assert!(editor.map().find(&id("old")).is_some());
+        assert!(editor.add_named_resource("", "  ").is_err());
+        assert!(editor.error().is_some());
+    }
+
+    #[test]
+    fn the_side_form_makes_a_route_label_and_id() {
+        let mut editor = Editor::default();
+        editor.add_named_resource("", "Test email").expect("added");
+        editor.add_named_resource("", "Test phone").expect("added");
+        editor.add_named_resource("", "Test key").expect("added");
+        let (email, needs) = (id("test-email"), [id("test-phone"), id("test-key")]);
+        editor
+            .add_named_route("", "", Some(&email), &needs)
+            .expect("added");
+        let route = &editor.map().routes()[0];
+        assert_eq!(route.label(), "Test phone + Test key to Test email");
+        assert_eq!(route.id().as_str(), "test-phone-test-key-to-test-email");
+        editor
+            .add_named_route("", "Test login", Some(&email), &needs[..1])
+            .expect("added");
+        assert!(editor
+            .map()
+            .routes()
+            .iter()
+            .any(|r| r.id().as_str() == "test-login"));
+        assert!(editor.add_named_route("", "", None, &needs).is_err());
+        assert!(editor.add_named_route("", "", Some(&email), &[]).is_err());
     }
 }
