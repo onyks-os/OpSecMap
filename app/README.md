@@ -26,7 +26,7 @@ reviewed, use fictional maps.
 
 The canvas under the graph (pan, zoom, Fit, gliding views and nodes) is the
 [egui-rflow](https://github.com/onyks-os/egui-rflow) crate, in its own
-repository under the MIT license, pinned to one commit in `Cargo.toml`.
+repository under the MIT license, from crates.io.
 
 ## Memory
 
