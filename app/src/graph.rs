@@ -19,10 +19,10 @@ use eframe::egui::{
 use opsecmap::{DocumentationCoverage, Layout, Node, ResourceId, RouteId};
 
 use crate::editor::{Editor, Role};
-use crate::flow::{self, Canvas, Motion};
 use crate::panels::{coverage_name, describe, role_name};
 use crate::templates::{Template, FEATURED, TEMPLATES};
 use crate::theme;
+use egui_rflow::{self as flow, Canvas, Motion};
 
 /// The box of a resource.
 pub const RESOURCE: Vec2 = vec2(168.0, 44.0);

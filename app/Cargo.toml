@@ -12,7 +12,11 @@ publish = false
 
 # A workspace of its own, with its own Cargo.lock: egui's crates stay out of
 # the library's lock file, its packages and `cargo publish` (ADR 0003).
+# egui-rflow, the graph canvas, is a member; `default-members` makes a plain
+# `cargo test` or `cargo clippy` check it too.
 [workspace]
+members = [".", "egui-rflow"]
+default-members = [".", "egui-rflow"]
 
 [dependencies]
 # glow (OpenGL) instead of the default wgpu: far fewer crates. `links` is
@@ -28,6 +32,7 @@ eframe = { version = "0.38", default-features = false, features = [
 # The same egui as eframe's, only to turn on the icon fonts: since 0.38 the
 # default fonts have no ⚠, ✓, ⊘ or ✕, and the statuses need their icons.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui-rflow = { path = "egui-rflow" }
 opsecmap = { path = ".." }
 rfd = "0.18"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }

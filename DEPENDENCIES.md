@@ -24,6 +24,7 @@ of the following is a dependency of the library or the CLI.
 | :--- | :--- | :--- | :--- |
 | Runtime crate | `eframe` | `0.38`, features `accesskit`, `clipboard`, `default_fonts`, `glow`, `wayland`, `x11` | Window, input, OpenGL drawing and egui itself; AccessKit exposes the widgets to screen readers. |
 | Runtime crate | `egui` | `0.38`, feature `monochrome_emoji_fonts` | The same egui as eframe's, declared only to ship the symbol fonts (Noto Emoji, OFL-1.1; emoji-icon-font, MIT) the status icons need. |
+| Runtime crate | `egui-rflow` | path `egui-rflow` | The graph canvas, in this repository; it depends only on `egui` 0.38, without default features. |
 | Runtime crate | `opsecmap` | path `..` | The library: every rule and computation. |
 | Runtime crate | `rfd` | `0.18` | The system's file dialogs for open, save and export: the XDG desktop portal on Linux. |
 | Runtime crate | `rustix` | `1`, features `std`, `process` | Turns off core dumps at start on Linux (`PR_SET_DUMPABLE`); already in eframe's tree. |

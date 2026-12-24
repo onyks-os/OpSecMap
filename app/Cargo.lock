@@ -891,6 +891,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "egui-rflow"
+version = "0.1.0"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "egui-wgpu"
 version = "0.38.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2144,6 +2151,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "egui-rflow",
  "opsecmap",
  "rfd",
  "rustix 1.1.6",

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! A canvas for node graphs that pans and zooms, built on [`egui::Scene`].
 //!
-//! This module depends only on egui, not on OpSecMap: it is the start of the
-//! `egui-rflow` crate and will move there once it is stable.
+//! It depends only on egui. It was written for OpSecMap's desktop app and
+//! lives in its repository until its API settles.
 //!
 //! What it adds to `Scene`:
 //!
@@ -20,11 +20,57 @@
 //! Inside, the content is drawn in *scene units*: one unit is one point at
 //! 100 % zoom. Dragging the background pans; Ctrl with the scroll wheel, or a
 //! pinch on a touchpad, zooms around the pointer; the scroll wheel alone pans.
+//!
+//! # Example
+//!
+//! Two nodes that glide when they move. Keep the [`Canvas`] and the
+//! [`Motion`] between frames, in the app's state:
+//!
+//! ```
+//! use std::collections::HashMap;
+//!
+//! use egui::{pos2, vec2, Rect};
+//! use egui_rflow::{bounds, Canvas, Motion};
+//!
+//! struct Graph {
+//!     canvas: Canvas,
+//!     motion: Motion<&'static str>,
+//! }
+//!
+//! impl Graph {
+//!     fn ui(&mut self, ui: &mut egui::Ui) {
+//!         // Where each node belongs, in scene units, from any layout.
+//!         let places = HashMap::from([
+//!             ("a", Rect::from_min_size(pos2(0.0, 0.0), vec2(120.0, 40.0))),
+//!             ("b", Rect::from_min_size(pos2(0.0, 120.0), vec2(120.0, 40.0))),
+//!         ]);
+//!         let motion = &mut self.motion;
+//!         self.canvas.show(ui, bounds(vec2(120.0, 160.0)), |ui| {
+//!             let now = ui.input(|input| input.time);
+//!             let animate = ui.style().animation_time > 0.0;
+//!             let (drawn, moving) = motion.update(&places, now, animate);
+//!             if moving {
+//!                 ui.ctx().request_repaint();
+//!             }
+//!             for (name, node) in drawn {
+//!                 let mut painter = ui.painter().clone();
+//!                 painter.multiply_opacity(node.opacity);
+//!                 painter.rect_filled(node.rect, 6.0, ui.visuals().widgets.inactive.bg_fill);
+//!                 let _ = name; // draw a label, sense clicks on node.rect…
+//!             }
+//!         });
+//!     }
+//! }
+//!
+//! # let mut graph = Graph { canvas: Canvas::default(), motion: Motion::default() };
+//! # let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| graph.ui(ui));
+//! # output.textures_delta.clear();
+//! ```
 
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use eframe::egui::{self, vec2, Align, Layout, Pos2, Rangef, Rect, Response, Shape, Ui, Vec2};
+use egui::{vec2, Align, Layout, Pos2, Rangef, Rect, Response, Shape, Ui, Vec2};
 
 /// How far the view zooms out and in.
 pub const ZOOM: Rangef = Rangef { min: 0.2, max: 2.5 };
@@ -114,10 +160,6 @@ impl Canvas {
     /// computed as `egui::Scene` does: the view scaled to fit the screen and
     /// centered on it.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the tests use it; part of the future crate's API")
-    )]
     pub fn to_screen(&self, point: Pos2) -> Pos2 {
         let zoom = ZOOM.clamp(zoom_of(self.view, self.screen));
         self.screen.center() + (point - self.view.center()) * zoom
@@ -311,8 +353,10 @@ impl<K> Default for Motion<K> {
 
 /// Where to draw a node in this frame, and its opacity from 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frame {
+pub struct Drawn {
+    /// Where the node is this frame, in scene units.
     pub rect: Rect,
+    /// From 0, invisible, to 1, opaque; below 1 only while it fades in.
     pub opacity: f32,
 }
 
@@ -331,7 +375,7 @@ impl<K: Hash + Eq + Clone> Motion<K> {
         targets: &HashMap<K, Rect>,
         now: f64,
         animate: bool,
-    ) -> (HashMap<K, Frame>, bool) {
+    ) -> (HashMap<K, Drawn>, bool) {
         let first = self.nodes.is_empty();
         self.nodes.retain(|key, _| targets.contains_key(key));
         let mut frames = HashMap::with_capacity(targets.len());
@@ -359,7 +403,7 @@ impl<K: Hash + Eq + Clone> Motion<K> {
             let (rect, t) = entry.at(now);
             moving |= t < 1.0 && (entry.new || entry.from != entry.to);
             let opacity = if entry.new { t } else { 1.0 };
-            frames.insert(key.clone(), Frame { rect, opacity });
+            frames.insert(key.clone(), Drawn { rect, opacity });
         }
         (frames, moving)
     }

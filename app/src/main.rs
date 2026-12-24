@@ -12,7 +12,6 @@
 
 mod editor;
 mod files;
-mod flow;
 mod graph;
 mod panels;
 mod secret;
