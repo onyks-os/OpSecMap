@@ -893,6 +893,7 @@ dependencies = [
 [[package]]
 name = "egui-rflow"
 version = "0.1.0"
+source = "git+https://github.com/onyks-os/egui-rflow?rev=25c753b62e052102d557ede172b9308c6797ee56#25c753b62e052102d557ede172b9308c6797ee56"
 dependencies = [
  "egui",
 ]

@@ -144,10 +144,10 @@ tagged or published release yet.
 
 ### Changed
 
-- The egui app's graph canvas is now its own crate, `egui-rflow`, in
-  `app/egui-rflow/`: it depends only on egui, documents its API with a tested
-  example, and is not published yet. A plain `cargo test` in `app/` checks it
-  too.
+- The egui app's graph canvas is now its own crate,
+  [egui-rflow](https://github.com/onyks-os/egui-rflow), in its own repository
+  under the MIT license. It depends only on egui and documents its API with a
+  tested example; the app pins it to one commit until it is on crates.io.
 - `serde_json` 1.0.157 and `serde` 1.0.230: fix RUSTSEC-2026-0649, -0650
   and -0659, and replace a yanked `serde` release. OpSecMap reads map files
   into its own record types, never into `Value` or `RawValue`, so it was not
