@@ -150,6 +150,11 @@ impl Files {
                 self.pick_export();
             }
         });
+    }
+
+    /// Whether there are unsaved changes, and the last notice, for the top
+    /// bar after its menus.
+    pub fn status(&self, ui: &mut Ui, editor: &Editor) {
         if editor.changed() {
             ui.label("• unsaved changes");
         }

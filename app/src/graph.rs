@@ -21,6 +21,7 @@ use opsecmap::{DocumentationCoverage, Layout, Node, ResourceId, RouteId};
 use crate::editor::{Editor, Role};
 use crate::flow::{self, Canvas, Motion};
 use crate::panels::{coverage_name, describe, role_name};
+use crate::templates::{Template, FEATURED, TEMPLATES};
 use crate::theme;
 
 /// The box of a resource.
@@ -173,6 +174,7 @@ pub enum Action {
     RemoveRoute(RouteId),
     /// Open the name box at a screen position, with a text to start from.
     Name(Named, Pos2, String),
+    Template(&'static Template),
     Fit,
 }
 
@@ -197,6 +199,7 @@ impl GraphView {
         let content = flow::bounds(picture_size(editor.layout()));
         let linking = self.linking.clone();
         let motion = &mut self.motion;
+        let area = ui.available_rect_before_wrap();
         let (background, (mut actions, linking)) = self.canvas.show(ui, content, |ui| {
             let (now, animate) = (ui.input(|i| i.time), ui.style().animation_time > 0.0);
             let (frames, moving) = motion.update(&place(editor.layout(), Pos2::ZERO), now, animate);
@@ -234,15 +237,39 @@ impl GraphView {
             if ui.button("New resource…").clicked() {
                 actions.push(Action::Name(Named::NewResource, pointer, String::new()));
             }
+            ui.menu_button("Add from a template", |ui| {
+                for template in TEMPLATES {
+                    if ui
+                        .button(template.label)
+                        .on_hover_text(template.summary)
+                        .clicked()
+                    {
+                        actions.push(Action::Template(template));
+                    }
+                }
+            });
             if ui.button("Show the whole map").clicked() {
                 actions.push(Action::Fit);
             }
         });
 
+        if editor.map().is_empty() {
+            empty_card(ui, area, &mut actions);
+        }
         for action in actions {
             self.apply(ui, editor, action);
         }
         self.name_box(ui, editor);
+    }
+
+    /// Opens the name box for a new resource at `at`, on the screen.
+    pub fn new_resource(&mut self, at: Pos2) {
+        self.naming = Some(Naming {
+            what: Named::NewResource,
+            at,
+            text: String::new(),
+            focus: true,
+        });
     }
 
     fn apply(&mut self, ui: &Ui, editor: &mut Editor, action: Action) {
@@ -273,6 +300,7 @@ impl GraphView {
                 });
                 Ok(())
             }
+            Action::Template(template) => editor.apply_template(template).map(drop),
             Action::Fit => {
                 self.canvas.fit(ui);
                 Ok(())
@@ -344,6 +372,48 @@ impl GraphView {
             None => {}
         }
     }
+}
+
+/// The card in the middle of an empty canvas: the main templates as
+/// buttons, and the other ways to start.
+fn empty_card(ui: &Ui, canvas: Rect, actions: &mut Vec<Action>) {
+    egui::Area::new(ui.scope_id().with("empty card"))
+        .order(egui::Order::Middle)
+        .pivot(Align2::CENTER_CENTER)
+        .fixed_pos(canvas.center())
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(20)
+                .show(ui, |ui| {
+                    ui.set_max_width(460.0);
+                    ui.heading("Start from what you have");
+                    ui.label(
+                        "Pick an account or a device: it comes with its usual ways in, and \
+                         what they need. Rename or remove anything later.",
+                    );
+                    ui.add_space(8.0);
+                    egui::Grid::new("templates")
+                        .num_columns(2)
+                        .spacing([8.0, 8.0])
+                        .show(ui, |ui| {
+                            for (n, template) in TEMPLATES[..FEATURED].iter().enumerate() {
+                                let text = egui::RichText::new(template.label).strong();
+                                let button = egui::Button::new(text).min_size(vec2(220.0, 34.0));
+                                if ui.add(button).on_hover_text(template.summary).clicked() {
+                                    actions.push(Action::Template(template));
+                                }
+                                if n % 2 == 1 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                    ui.weak(
+                        "Or double-click anywhere to add a resource of your own, or open a \
+                         map from the File menu. The Add menu has more templates.",
+                    );
+                });
+        });
 }
 
 /// The pointer's position in scene units, if it is over the window.
@@ -1063,6 +1133,75 @@ mod tests {
         assert!(view.naming.is_none(), "the name box closed");
         let bank = editor.map().find(&resource_id("test-bank")).expect("added");
         assert_eq!(bank.label(), "Test bank");
+    }
+
+    #[test]
+    fn a_double_click_on_an_empty_map_adds_a_resource_too() {
+        let context = egui::Context::default();
+        let mut editor = Editor::default();
+        let mut view = GraphView::default();
+        for _ in 0..3 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        // A corner, away from the card in the middle.
+        let empty = Pos2::new(780.0, 580.0);
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![egui::Event::PointerMoved(empty)],
+        );
+        for _ in 0..2 {
+            frame(
+                &context,
+                &mut view,
+                &mut editor,
+                vec![button(empty, true), button(empty, false)],
+            );
+        }
+        assert!(view.naming.is_some(), "the name box opened");
+    }
+
+    #[test]
+    fn an_empty_map_offers_templates_and_one_fills_it() {
+        let context = egui::Context::default();
+        let mut editor = Editor::default();
+        let mut view = GraphView::default();
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut run = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| view.show(ui, &mut editor));
+            output.textures_delta.clear();
+            output.platform_output.events
+        };
+        for _ in 0..3 {
+            run(Vec::new());
+        }
+        // Tab until the first template has the focus, as a keyboard user would.
+        let reached = (0..12).any(|_| {
+            run(vec![key(egui::Key::Tab)]).iter().any(|event| {
+                matches!(event, egui::output::OutputEvent::FocusGained(info)
+                    if info.label.as_deref() == Some("Email account"))
+            })
+        });
+        assert!(reached, "the Email account button takes the focus");
+        run(vec![key(egui::Key::Space)]);
+        run(Vec::new());
+        let email = crate::templates::find("email").expect("template");
+        assert_eq!(
+            editor.map().resources().len(),
+            crate::templates::closure(email).len()
+        );
     }
 
     #[test]

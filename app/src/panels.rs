@@ -95,7 +95,9 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
         .resizable(true)
         .default_size(460.0)
         .show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            // Long rows scroll sideways instead of widening the panel and
+            // squeezing the graph.
+            egui::ScrollArea::both().show(ui, |ui| {
                 let mut actions = Vec::new();
                 resources(ui, editor, &mut actions);
                 add_resource(ui, editor, forms);
@@ -112,16 +114,13 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
 
     let canvas = egui::Frame::central_panel(ui.style()).fill(theme::canvas(ui.visuals()));
     egui::CentralPanel::default().frame(canvas).show(ui, |ui| {
-        if editor.map().is_empty() {
-            ui.heading("Graph");
-            ui.label("Add a resource on the left, or open a map from the File menu.");
-            return;
+        if !editor.map().is_empty() {
+            ui.label(
+                "Click a resource to change its role. Double-click the background to add a \
+                 resource; drag from one resource to another to connect them; right-click for \
+                 more. A dashed arrow closes a cycle and points back up.",
+            );
         }
-        ui.label(
-            "Click a resource to change its role. Double-click the background to add a \
-             resource; drag from one resource to another to connect them; right-click for \
-             more. A dashed arrow closes a cycle and points back up.",
-        );
         graph.show(ui, editor);
     });
 }

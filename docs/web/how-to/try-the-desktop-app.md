@@ -38,8 +38,7 @@ To build it from source instead, see
 
 1. Double-click the empty graph area and name a resource `Test email`. Do
    the same for `Test phone`, `Test password manager` and `Test recovery
-   sheet`. The app makes an ID from each name, such as `test-email`. While
-   the map is empty, add the first resource under **Resources** on the left.
+   sheet`. The app makes an ID from each name, such as `test-email`.
 2. Drag from `Test password manager` to `Test email`: this adds a route that
    reaches the email with the password manager. Then drag `Test phone` onto
    that route: the route now needs both.
@@ -52,6 +51,15 @@ To build it from source instead, see
    recovery sheet, and lists the other route as blocked by the missing phone.
    The graph shows the same with icons; the text and the icons never rely on
    color alone.
+
+To start faster, pick a template instead: an empty map shows buttons such as
+**Email account** and **Bank account**, and the **Add** menu has all of them.
+A template adds one account or device with its usual ways in, and what those
+need: **Email account** also brings a phone number, a password manager, an
+authenticator app and printed backup codes. Templates share what they have
+in common, so adding **Bank account** next reuses the same phone number.
+They are generic patterns, not facts about any provider: rename, remove and
+add until the map matches yours.
 
 Right-click a resource or a route for everything else: rename it, set its role
 or documentation, stop needing a prerequisite, or remove it. Drag the

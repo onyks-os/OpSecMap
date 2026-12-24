@@ -16,6 +16,7 @@ mod flow;
 mod graph;
 mod panels;
 mod secret;
+mod templates;
 mod theme;
 
 use editor::Editor;
@@ -41,10 +42,37 @@ struct App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::Panel::top("menu").show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| self.files.menu(ui, &mut self.editor));
+            egui::MenuBar::new().ui(ui, |ui| {
+                self.files.menu(ui, &mut self.editor);
+                self.add_menu(ui);
+                self.files.status(ui, &self.editor);
+            });
         });
         panels::show(ui, &mut self.editor, &mut self.forms, &mut self.graph);
         self.files.dialogs(ui.ctx(), &mut self.editor);
+    }
+}
+
+impl App {
+    /// The Add menu: a resource of your own, or any template.
+    fn add_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Add", |ui| {
+            if ui.button("Resource…").clicked() {
+                let at = ui.ctx().content_rect().center();
+                self.graph.new_resource(at);
+            }
+            ui.separator();
+            for template in templates::TEMPLATES {
+                if ui
+                    .button(template.label)
+                    .on_hover_text(template.summary)
+                    .clicked()
+                {
+                    // A refusal stays in the editor, shown at the top.
+                    let _ = self.editor.apply_template(template);
+                }
+            }
+        });
     }
 }
 

@@ -129,6 +129,11 @@ tagged or published release yet.
   another to add a route, or onto a route to add a prerequisite; right-click
   a node to rename it, set its role or documentation, drop a prerequisite or
   remove it; F2 renames the focused node.
+- Starter templates in the egui app: an empty map shows the common accounts
+  and devices (email, bank, cloud, password manager, authenticator app,
+  phone number) as buttons, and the new Add menu has them all. Each one adds
+  a resource with its usual routes and what they need; templates share the
+  resources they have in common, and never change what is already there.
 - Nodes on the egui app's graph glide to their new place when the map
   changes, and new ones fade in, unless animations are off.
 - A dark and a light theme for the egui app, following the system, with
@@ -181,6 +186,8 @@ tagged or published release yet.
 
 ### Fixed
 
+- The egui app's side panel no longer widens with long rows and squeezes the
+  graph; the rows scroll sideways instead.
 - The egui app's status icons and warning sign showed as empty boxes: egui
   0.38 no longer ships symbol fonts by default. The app turns them on and
   uses only icons those fonts have, and a test checks every icon.

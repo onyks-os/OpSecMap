@@ -15,6 +15,8 @@ use opsecmap::{
     ResourceStatus, Route, RouteId, Scenario,
 };
 
+use crate::templates::{self, Template};
+
 /// What the scenario assumes about one resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Role {
@@ -204,6 +206,76 @@ impl Editor {
         });
         self.add_resource(&id, label)?;
         resource_id(&id)
+    }
+
+    /// Adds `template` and what it needs (see [`templates`]), keeping every
+    /// resource and route already in the map. Returns how many resources
+    /// were added. If the library refuses any part, nothing is added.
+    pub fn apply_template(&mut self, template: &'static Template) -> Result<usize, String> {
+        let bundle = templates::closure(template);
+        let new_resources: Vec<&Template> = bundle
+            .iter()
+            .copied()
+            .filter(|t| self.map.resources().iter().all(|r| r.id().as_str() != t.id))
+            .collect();
+        let new_routes: Vec<(&Template, &templates::RouteSpec)> = bundle
+            .iter()
+            .flat_map(|t| t.routes.iter().map(move |route| (*t, route)))
+            .filter(|(_, route)| {
+                self.map
+                    .routes()
+                    .iter()
+                    .all(|r| r.id().as_str() != route.id)
+            })
+            .collect();
+        if new_resources.is_empty() && new_routes.is_empty() {
+            self.refuse(format!(
+                "everything in {} is already in the map",
+                template.label
+            ))?;
+        }
+        let added = new_resources.len();
+        self.change(|map| {
+            let (mut resources, mut routes) = (Vec::new(), Vec::new());
+            let mut add = || -> Outcome {
+                for t in &new_resources {
+                    let resource = Resource::new(resource_id(t.id)?, t.label.to_string())
+                        .map_err(|e| e.to_string())?;
+                    map.insert(resource).map_err(|e| e.to_string())?;
+                    resources.push(resource_id(t.id)?);
+                }
+                for (target, spec) in &new_routes {
+                    let needs = spec
+                        .needs
+                        .iter()
+                        .map(|need| resource_id(need))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let id = RouteId::new(spec.id.to_string()).map_err(|e| e.to_string())?;
+                    let route = Route::new(
+                        id.clone(),
+                        spec.label.to_string(),
+                        resource_id(target.id)?,
+                        needs,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    map.insert_route(route).map_err(|e| e.to_string())?;
+                    routes.push(id);
+                }
+                Ok(())
+            };
+            let outcome = add();
+            if outcome.is_err() {
+                // Undo in reverse: routes first, so the resources are free.
+                for id in routes.iter().rev() {
+                    let _ = map.remove_route(id);
+                }
+                for id in resources.iter().rev() {
+                    let _ = map.remove_resource(id);
+                }
+            }
+            outcome
+        })?;
+        Ok(added)
     }
 
     /// Changes the label of a resource; its ID stays.
@@ -670,5 +742,61 @@ mod tests {
         );
         assert!(editor.rename_route(&route, "").is_err());
         assert!(editor.changed());
+    }
+
+    #[test]
+    fn templates_add_what_is_missing_and_share_the_rest() {
+        let mut editor = Editor::default();
+        let email = crate::templates::find("email").expect("template");
+        let added = editor.apply_template(email).expect("applied");
+        assert_eq!(added, crate::templates::closure(email).len());
+        let resources = editor.map().resources().len();
+        let routes = editor.map().routes().len();
+
+        // The bank shares the phone number, password manager and ID.
+        let bank = crate::templates::find("bank").expect("template");
+        assert_eq!(editor.apply_template(bank).expect("applied"), 1);
+        assert_eq!(editor.map().resources().len(), resources + 1);
+        assert_eq!(editor.map().routes().len(), routes + 2);
+
+        // Again: nothing to add, and the map is unchanged.
+        assert!(editor.apply_template(bank).is_err());
+        assert_eq!(editor.map().resources().len(), resources + 1);
+    }
+
+    #[test]
+    fn every_template_applies_to_an_empty_map_and_all_of_them_together() {
+        let mut together = Editor::default();
+        for template in crate::templates::TEMPLATES {
+            let mut alone = Editor::default();
+            alone.apply_template(template).expect("applies alone");
+            assert!(alone.evaluation().is_some());
+            let _ = together.apply_template(template);
+        }
+        assert_eq!(
+            together.map().resources().len(),
+            crate::templates::TEMPLATES.len()
+        );
+        assert!(
+            together.error().is_some(),
+            "the last ones were already there"
+        );
+    }
+
+    #[test]
+    fn a_template_keeps_a_resource_the_user_renamed() {
+        let mut editor = Editor::default();
+        editor
+            .add_resource("phone", "Test old phone")
+            .expect("added");
+        let authenticator = crate::templates::find("authenticator").expect("template");
+        editor.apply_template(authenticator).expect("applied");
+        assert_eq!(
+            editor
+                .map()
+                .find(&id("phone"))
+                .map(opsecmap::Resource::label),
+            Some("Test old phone")
+        );
     }
 }
