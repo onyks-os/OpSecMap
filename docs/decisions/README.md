@@ -41,3 +41,4 @@ make adr TITLE="Short decision title"
 2. [0002-encrypt-map-files-with-argon2id-and-xchacha20-poly1305.md](0002-encrypt-map-files-with-argon2id-and-xchacha20-poly1305.md) — Encrypt map files with Argon2id and XChaCha20-Poly1305.
 3. [0003-a-tauri-preview-first-then-an-egui-desktop-app.md](0003-a-tauri-preview-first-then-an-egui-desktop-app.md) — A Tauri preview first, then an egui desktop app.
 4. [0004-retire-the-tauri-preview.md](0004-retire-the-tauri-preview.md) — Retire the Tauri preview.
+5. [0005-no-mlock-rely-on-encrypted-swap.md](0005-no-mlock-rely-on-encrypted-swap.md) — No mlock; rely on encrypted swap.

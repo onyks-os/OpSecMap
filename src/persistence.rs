@@ -237,17 +237,37 @@ impl TryFrom<MapFile> for DependencyMap {
 ///
 /// The same map always produces the same string, in map order.
 ///
+/// The text is written into a buffer of exactly its final size, measured
+/// first, so the buffer never grows: growing would copy the map into a new
+/// buffer and free the old one with the text still in it. Wrap the result in
+/// [`zeroize::Zeroizing`] to clear it when dropped.
+///
 /// # Errors
 ///
 /// Returns [`MapFileError::Json`] if serialization fails.
 pub fn to_json(map: &DependencyMap) -> Result<String, MapFileError> {
     let file = MapFile::from(map);
-    serde_json::to_string_pretty(&file).map_err(MapFileError::Json)
-    // Equivalent to
-    // match serde_json::to_string_pretty(&file) {
-    //     Ok(text) => Ok(text),
-    //     Err(e) => Err(MapFileError::Json(e)),
-    // }
+    let mut length = Length(0);
+    serde_json::to_writer_pretty(&mut length, &file).map_err(MapFileError::Json)?;
+    let mut bytes = Vec::with_capacity(length.0);
+    serde_json::to_writer_pretty(&mut bytes, &file).map_err(MapFileError::Json)?;
+    debug_assert_eq!(bytes.len(), bytes.capacity(), "the buffer never grew");
+    // serde_json writes valid UTF-8; the conversion keeps the same buffer.
+    String::from_utf8(bytes).map_err(|_| MapFileError::NotAMapFile)
+}
+
+/// A writer that only counts the bytes written to it.
+struct Length(usize);
+
+impl std::io::Write for Length {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Reads a map from JSON in format version 1.
@@ -285,6 +305,24 @@ mod tests {
     };
 
     type TestResult = Result<(), Box<dyn Error>>;
+
+    #[test]
+    fn to_json_fills_a_buffer_of_its_exact_size() -> TestResult {
+        let mut map = DependencyMap::new();
+        for n in 0..200 {
+            map.insert(create_resource(
+                format!("resource-{n}"),
+                "Test résumé \u{1f511}".to_string(),
+            )?)?;
+        }
+        let text = to_json(&map)?;
+        assert_eq!(text.len(), text.capacity());
+        assert_eq!(
+            text,
+            serde_json::to_string_pretty(&super::MapFile::from(&map))?
+        );
+        Ok(())
+    }
 
     fn resource_id(value: &str) -> Result<ResourceId, Box<dyn Error>> {
         Ok(ResourceId::new(value.to_string())?)

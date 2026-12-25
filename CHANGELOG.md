@@ -17,6 +17,8 @@ tagged or published release yet.
 
 ### Added
 
+- ADR 0005: OpSecMap does not lock its memory with `mlock`, and relies on
+  encrypted swap instead, as the hardening guide explains.
 - The CLI clears all freed memory, with the same allocator as the egui app,
   and on Linux turns off core dumps at start, which also keeps other programs
   of the same user from reading its memory. A test checks that its `/proc`
@@ -156,6 +158,9 @@ tagged or published release yet.
 
 ### Changed
 
+- `to_json` writes into a buffer of exactly the text's size, measured first,
+  so the buffer never grows and leaves no partial copies of the map in freed
+  memory. Its signature is unchanged.
 - The egui app's graph canvas is now its own crate,
   [egui-rflow](https://github.com/onyks-os/egui-rflow), in its own repository
   under the MIT license. It depends only on egui and documents its API with a

@@ -21,6 +21,10 @@ written to that disk.
 
 ## 2. Check swap and hibernation
 
+OpSecMap does not lock its memory against swap
+([ADR 0005](https://github.com/onyks-os/OpSecMap/blob/main/docs/decisions/0005-no-mlock-rely-on-encrypted-swap.md)
+says why), so this step is what keeps an open map off an unencrypted disk.
+
 On Linux, `swapon --show` lists the swap in use. Swap on `zram` stays in memory;
 a swap partition or file should be on the encrypted disk. Hibernation writes all
 memory to disk, so use it only with an encrypted disk, or disable it.
