@@ -9,7 +9,8 @@ This checklist reviews the encrypted map files against
 [encrypted-format.md](encrypted-format.md) and the
 [threat model](security-assessment.md#threat-model-for-encrypted-map-files).
 It is the project's own review, **not an independent audit**: it records what
-was checked and how, so that an auditor can start from it.
+was checked and how. An independent reviewer should start from the
+[review package](review/README.md).
 
 The code under review is `src/crypto.rs` (format and cryptography),
 `src/cli/password.rs` (password entry), `src/storage.rs` (files) and the
@@ -85,9 +86,9 @@ These are known and accepted for now; each is a candidate for later work.
   as typed. The same password typed as different Unicode sequences, such as an
   accented letter composed or decomposed by another keyboard or system, gives a
   different key and does not open the file.
-- **Copies in memory.** `serde_json` buffers, the map's strings, the stack and
-  the CPU registers are not cleared (see the
-  [format's limits](encrypted-format.md#limits)).
+- **Copies in memory.** The CLI and the desktop app clear every block of memory
+  they free, but the map in use, the stack and the CPU registers are not
+  cleared (see the [format's limits](encrypted-format.md#limits)).
 - **Weak passwords.** Only an empty password is refused; there is no strength
   check.
 - **Rollback.** An older file encrypted with the same password opens normally.

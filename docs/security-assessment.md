@@ -1,9 +1,11 @@
 # Security assessment — current implementation
 
 This document describes the code in the repository today. Vulnerability reports
-belong in [SECURITY.md](../SECURITY.md). Imports and a graphical interface are
-future designs in [architecture.md](architecture.md), not implemented controls.
-The threat model for encrypted map files is at the end of this page.
+belong in [SECURITY.md](../SECURITY.md). It covers the library, the command line
+and the desktop app in `app/`, which opens and saves files through the same
+library functions. The threat model for encrypted map files is at the end of
+this page, and the [review package](review/README.md) is the starting point for
+an independent review.
 
 ## Assets and boundaries
 
@@ -94,6 +96,13 @@ Out of scope: weak passwords (no strength check beyond refusing an empty one),
 recovering a forgotten password, hiding the file's size, and keeping the
 password secret when it is given through `OPSECMAP_PASSWORD`, which other
 processes of the same user can read.
+
+**Quantum computers.** The format uses no public-key cryptography, which is what
+Shor's algorithm breaks. Against the 256-bit key, Grover's algorithm leaves
+about 128 bits of security at best, so files copied today are not expected to
+become readable that way; a weak password remains the real risk. Sharing or
+syncing maps between people would need public keys, and then a hybrid
+post-quantum scheme.
 
 **A lost password is a lost map**: there is no recovery mechanism. The
 [backup advice](encrypted-format.md#backups) is to keep a copy of the encrypted
