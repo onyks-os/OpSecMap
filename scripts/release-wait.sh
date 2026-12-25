@@ -23,6 +23,7 @@ deadline=$(( SECONDS + ${RELEASE_WAIT_TIMEOUT:-2700} ))
 
 has_all_assets() {
     local names="$1" pattern name found
+    shift
     for pattern in "$@"; do
         found=0
         while IFS= read -r name; do

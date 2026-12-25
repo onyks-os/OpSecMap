@@ -207,6 +207,9 @@ tagged or published release yet.
 
 ### Fixed
 
+- The packaging, crates.io and rebuild workflows would have waited 45 minutes and
+  failed at the first release: `scripts/release-wait.sh` never recognised a
+  release with more than one asset.
 - The egui app's side panel no longer widens with long rows and squeezes the
   graph; the rows scroll sideways instead.
 - The egui app's status icons and warning sign showed as empty boxes: egui
