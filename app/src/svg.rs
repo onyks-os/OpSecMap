@@ -13,9 +13,10 @@ use eframe::egui::{Color32, Rect, Visuals};
 use opsecmap::Node;
 
 use crate::editor::Editor;
-use crate::graph::{curve, picture_size, place, shorten};
+use crate::graph::{picture_size, place, shorten};
 use crate::panels::describe;
 use crate::theme;
+use egui_rflow::curve;
 
 const BACKGROUND: &str = "#ffffff";
 const CARD: &str = "#ffffff";

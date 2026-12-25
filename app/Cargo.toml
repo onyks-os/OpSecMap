@@ -29,7 +29,7 @@ eframe = { version = "0.38", default-features = false, features = [
 # default fonts have no ⚠, ✓, ⊘ or ✕, and the statuses need their icons.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 # The graph canvas: same maintainer, its own repository, MIT.
-egui-rflow = "0.1"
+egui-rflow = "0.2"
 # The library alone: the app has its own allocator and core dump guard, and no
 # terminal password prompt.
 opsecmap = { path = "..", default-features = false }
