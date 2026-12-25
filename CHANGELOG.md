@@ -162,6 +162,9 @@ tagged or published release yet.
 
 ### Changed
 
+- The README is shorter, opens with screenshots of the desktop app in light
+  and dark mode, and points to the documentation for details; the roadmap and
+  the documentation's home page describe the app as it is now.
 - `to_json` writes into a buffer of exactly the text's size, measured first,
   so the buffer never grows and leaves no partial copies of the map in freed
   memory. Its signature is unchanged.
