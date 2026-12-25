@@ -10,7 +10,10 @@ use crate::model::resource::DocumentationCoverage;
 use super::{Resource, ResourceId, Route, RouteId};
 
 /// A validated dependency map containing resources and their relationships.
-#[derive(Debug)]
+///
+/// A clone is as valid as the original: an editor can keep earlier versions
+/// to undo changes.
+#[derive(Debug, Clone)]
 pub struct DependencyMap {
     /// Resources currently registered in the map.
     resources: Vec<Resource>,

@@ -55,11 +55,33 @@ pub struct Editor {
     /// the library refused the scenario, which the roles never allow.
     evaluated: Option<(Scenario, Evaluation)>,
     error: Option<String>,
-    changed: bool,
+    /// Which version of the map this is: every change gets a new number, and
+    /// undo brings an old one back, so the map is unchanged exactly when this
+    /// is the saved version.
+    version: u64,
+    saved_version: u64,
+    /// The last number given to a version.
+    last_version: u64,
+    /// Earlier states, the most recent last, and states undone.
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
     /// How many maps replaced the first one: the graph fits a new map in
     /// view when this changes.
     generation: u64,
 }
+
+/// The map and the roles at one point, to go back to. The roles are kept
+/// with the map because removing a resource also forgets its role.
+#[derive(Debug, Clone)]
+struct Snapshot {
+    map: DependencyMap,
+    roles: HashMap<ResourceId, Role>,
+    version: u64,
+}
+
+/// How many changes can be undone. Maps are small; a hundred copies of one
+/// with fifty resources take well under a megabyte.
+const UNDO_LIMIT: usize = 100;
 
 impl Default for Editor {
     fn default() -> Self {
@@ -80,7 +102,11 @@ impl Editor {
             roles: HashMap::new(),
             evaluated: None,
             error: None,
-            changed: false,
+            version: 0,
+            saved_version: 0,
+            last_version: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
             generation: 0,
         };
         editor.refresh();
@@ -125,12 +151,74 @@ impl Editor {
     /// The map changed since it was opened, saved or created.
     #[must_use]
     pub fn changed(&self) -> bool {
-        self.changed
+        self.version != self.saved_version
     }
 
     /// Records that the map was saved, as it is now.
     pub fn mark_saved(&mut self) {
-        self.changed = false;
+        self.saved_version = self.version;
+    }
+
+    /// Whether there is a change to undo.
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    /// Whether there is an undone change to do again.
+    #[must_use]
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Goes back to the map and roles before the last change. Returns false
+    /// if there was nothing to undo.
+    pub fn undo(&mut self) -> bool {
+        let Some(earlier) = self.undo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.redo.push(now);
+        self.restore(earlier);
+        true
+    }
+
+    /// Does again the last change undone. Returns false if there was none.
+    pub fn redo(&mut self) -> bool {
+        let Some(later) = self.redo.pop() else {
+            return false;
+        };
+        let now = self.snapshot();
+        self.undo.push(now);
+        self.restore(later);
+        true
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            map: self.map.clone(),
+            roles: self.roles.clone(),
+            version: self.version,
+        }
+    }
+
+    /// Brings back the map of `snapshot`. The roles are the scenario, not
+    /// the map, so the current ones stay; a resource that comes back gets
+    /// back the role it had, unless it has one now.
+    fn restore(&mut self, snapshot: Snapshot) {
+        self.map = snapshot.map;
+        let map = &self.map;
+        self.roles
+            .retain(|id, _| map.resources().iter().any(|r| r.id() == id));
+        for (id, role) in snapshot.roles {
+            if map.resources().iter().any(|r| r.id() == &id) {
+                self.roles.entry(id).or_insert(role);
+            }
+        }
+        self.version = snapshot.version;
+        self.error = None;
+        self.layout = layout(&self.map);
+        self.refresh();
     }
 
     /// Replaces the map with an opened one, and clears the scenario.
@@ -486,15 +574,24 @@ impl Editor {
     /// computed again; on failure the map is unchanged, because each library
     /// operation either succeeds completely or changes nothing.
     fn change(&mut self, edit: impl FnOnce(&mut DependencyMap) -> Outcome) -> Outcome {
+        let before = self.snapshot();
         match edit(&mut self.map) {
             Ok(()) => {
+                if self.undo.len() == UNDO_LIMIT {
+                    self.undo.remove(0);
+                }
+                self.undo.push(before);
+                self.redo.clear();
+                self.last_version += 1;
+                self.version = self.last_version;
                 self.error = None;
-                self.changed = true;
                 self.layout = layout(&self.map);
                 self.refresh();
                 Ok(())
             }
             Err(message) => {
+                // Whatever the edit did before it failed is undone.
+                self.map = before.map;
                 self.error = Some(message.clone());
                 Err(message)
             }
@@ -615,6 +712,113 @@ mod tests {
 
         editor.mark_saved();
         assert!(!editor.changed());
+    }
+
+    #[test]
+    fn undo_and_redo_walk_through_the_changes() {
+        let mut editor = example();
+        let before = to_json(editor.map()).expect("map must serialize");
+        assert!(!editor.can_redo());
+        editor
+            .rename(&id("bank"), "Test renamed bank")
+            .expect("rename must work");
+        let after = to_json(editor.map()).expect("map must serialize");
+
+        assert!(editor.undo());
+        assert_eq!(to_json(editor.map()).expect("map must serialize"), before);
+        assert!(editor.can_redo());
+        assert!(editor.redo());
+        assert_eq!(to_json(editor.map()).expect("map must serialize"), after);
+        assert!(!editor.redo(), "nothing left to redo");
+
+        // A new change after an undo forgets what was undone.
+        assert!(editor.undo());
+        editor
+            .add_resource("tablet", "Test tablet")
+            .expect("add must work");
+        assert!(!editor.can_redo());
+    }
+
+    #[test]
+    fn undoing_back_to_the_saved_map_clears_the_changed_flag() {
+        let mut editor = example();
+        editor.mark_saved();
+        editor
+            .rename(&id("bank"), "Test renamed bank")
+            .expect("rename must work");
+        assert!(editor.changed());
+        editor.undo();
+        assert!(!editor.changed(), "the map is the saved one again");
+        editor.redo();
+        assert!(editor.changed());
+    }
+
+    #[test]
+    fn a_new_or_opened_map_starts_with_no_history() {
+        let mut editor = example();
+        assert!(editor.can_undo());
+        editor.replace_map(opsecmap::DependencyMap::new());
+        assert!(!editor.can_undo());
+        assert!(!editor.undo());
+    }
+
+    #[test]
+    fn undo_keeps_at_most_the_last_hundred_changes() {
+        let mut editor = Editor::default();
+        for n in 0..120 {
+            editor
+                .add_resource(&format!("r{n}"), "Test resource")
+                .expect("add must work");
+        }
+        let mut undone = 0;
+        while editor.undo() {
+            undone += 1;
+        }
+        assert_eq!(undone, 100);
+        assert_eq!(editor.map().resources().len(), 20);
+    }
+
+    #[test]
+    fn undoing_a_removal_brings_back_the_role_but_keeps_later_roles() {
+        let mut editor = example();
+        editor
+            .add_resource("tablet", "Test tablet")
+            .expect("add must work");
+        editor.set_role(&id("tablet"), Role::Initial);
+        editor
+            .remove_resource(&id("tablet"))
+            .expect("remove must work");
+        editor.set_role(&id("email"), Role::Excluded);
+
+        assert!(editor.undo());
+        assert_eq!(editor.role(&id("tablet")), Role::Initial);
+        assert_eq!(
+            editor.role(&id("email")),
+            Role::Excluded,
+            "set after the removal"
+        );
+        assert!(editor.redo());
+        assert_eq!(editor.role(&id("email")), Role::Excluded);
+        assert!(editor.map().find(&id("tablet")).is_none());
+    }
+
+    #[test]
+    fn a_failed_edit_is_not_an_undo_step() {
+        let mut editor = example();
+        let steps = {
+            let mut copy = example();
+            let mut n = 0;
+            while copy.undo() {
+                n += 1;
+            }
+            n
+        };
+        assert!(editor.add_resource("email", "Test duplicate").is_err());
+        let mut n = 0;
+        while editor.undo() {
+            n += 1;
+        }
+        assert_eq!(n, steps);
     }
 
     #[test]

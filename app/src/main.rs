@@ -43,10 +43,12 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 self.files.menu(ui, &mut self.editor);
+                edit_menu(ui, &mut self.editor);
                 self.add_menu(ui);
                 self.files.status(ui, &self.editor);
             });
         });
+        edit_shortcuts(ui.ctx(), &mut self.editor);
         panels::show(ui, &mut self.editor, &mut self.forms, &mut self.graph);
         self.files.dialogs(ui.ctx(), &mut self.editor);
     }
@@ -72,6 +74,43 @@ impl App {
                 }
             }
         });
+    }
+}
+
+const UNDO: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
+const REDO: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Y);
+const REDO_SHIFT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+    egui::Key::Z,
+);
+
+/// The Edit menu: undo and redo changes to the map.
+fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor) {
+    ui.menu_button("Edit", |ui| {
+        let undo = egui::Button::new("Undo").shortcut_text(ui.ctx().format_shortcut(&UNDO));
+        if ui.add_enabled(editor.can_undo(), undo).clicked() {
+            editor.undo();
+        }
+        let redo = egui::Button::new("Redo").shortcut_text(ui.ctx().format_shortcut(&REDO));
+        if ui.add_enabled(editor.can_redo(), redo).clicked() {
+            editor.redo();
+        }
+    });
+}
+
+/// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), unless a text field has the
+/// keyboard: there they undo typing, as egui does by itself.
+fn edit_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
+    if ctx.egui_wants_keyboard_input() {
+        return;
+    }
+    // The longer shortcut first: Ctrl+Z would also match Ctrl+Shift+Z.
+    if ctx.input_mut(|i| i.consume_shortcut(&REDO_SHIFT) || i.consume_shortcut(&REDO)) {
+        editor.redo();
+    } else if ctx.input_mut(|i| i.consume_shortcut(&UNDO)) {
+        editor.undo();
     }
 }
 
@@ -104,4 +143,47 @@ fn main() -> eframe::Result {
             Ok(Box::<App>::default())
         }),
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::{edit_shortcuts, Editor};
+
+    fn press(context: &egui::Context, editor: &mut Editor, key: egui::Key, shift: bool) {
+        let modifiers = if shift {
+            egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT)
+        } else {
+            egui::Modifiers::COMMAND
+        };
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| edit_shortcuts(ui.ctx(), editor));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn ctrl_z_undoes_and_ctrl_y_or_ctrl_shift_z_redo() {
+        let context = egui::Context::default();
+        let mut editor = Editor::default();
+        editor
+            .add_resource("email", "Test email")
+            .expect("add must work");
+
+        press(&context, &mut editor, egui::Key::Z, false);
+        assert!(editor.map().resources().is_empty(), "Ctrl+Z undid the add");
+        press(&context, &mut editor, egui::Key::Y, false);
+        assert_eq!(editor.map().resources().len(), 1, "Ctrl+Y redid it");
+        press(&context, &mut editor, egui::Key::Z, false);
+        press(&context, &mut editor, egui::Key::Z, true);
+        assert_eq!(editor.map().resources().len(), 1, "Ctrl+Shift+Z redid it");
+    }
 }

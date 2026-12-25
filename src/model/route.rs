@@ -36,7 +36,7 @@ impl RouteId {
 ///
 /// Every prerequisite belongs to the same route and will therefore be required
 /// together. Separate routes with the same target represent alternatives.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Route {
     /// Stable identity of this procedure.
     id: RouteId,

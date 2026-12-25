@@ -17,6 +17,10 @@ tagged or published release yet.
 
 ### Added
 
+- The desktop app can undo and redo changes to the map, up to the last 100,
+  from the new **Edit** menu or with Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z).
+  Undoing back to the saved map clears the unsaved mark. `DependencyMap`,
+  `Resource` and `Route` are now `Clone`.
 - ADR 0005: OpSecMap does not lock its memory with `mlock`, and relies on
   encrypted swap instead, as the hardening guide explains.
 - The CLI clears all freed memory, with the same allocator as the egui app,
