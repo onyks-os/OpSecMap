@@ -17,6 +17,9 @@ tagged or published release yet.
 
 ### Added
 
+- A package for an independent review of the encryption, in `docs/review/`:
+  scope, design, a full test vector and the questions to answer. The security
+  assessment now covers the desktop app and quantum computers.
 - Find in the desktop app: **Edit** › **Find…** (Ctrl+F) searches resources
   and routes by name or ID, and the view glides to each match. The keys +, −
   and 0 zoom the graph.
