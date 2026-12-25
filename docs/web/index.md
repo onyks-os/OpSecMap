@@ -8,13 +8,15 @@ what remains accessible in a loss scenario.
 [Architecture](explanation/architecture.md){ .md-button }
 [GitHub Repository](https://github.com/onyks-os/OpSecMap){ .md-button }
 
+![The OpSecMap desktop app with a fictional email and bank account after losing the phone](assets/app-light.png#only-light)
+![The OpSecMap desktop app with a fictional email and bank account after losing the phone](assets/app-dark.png#only-dark)
+
 ---
 
-!!! warning "Early development"
-    The CLI reads a map and scenarios as commands and can save the map to a
-    password-encrypted file. The encryption has not been independently reviewed
-    and there is no graphical view yet: until the first release, use fictional
-    data.
+!!! warning "Preview: use fictional maps"
+    The desktop app and the CLI draw, edit, evaluate and save maps, encrypted
+    with a password. The encryption has not been independently reviewed: until
+    it is, use fictional data. A lost password is a lost map.
     Keep passwords and recovery codes out of source files and examples.
 
 ---

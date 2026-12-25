@@ -24,24 +24,25 @@ release-date commitment; proposed work beyond these milestones is tracked in
   encrypts, `export` writes plain JSON, `open` reads both.
 - Automated checks for the implemented domain invariants.
 
-## Dependency graph
+## Desktop app
 
-**Goal:** build a complete, internally consistent in-memory representation of an
-OpSec dependency map.
+- The graph drawn from the library's layout, edited directly: click to change
+  a role, drag to connect, right-click for the rest, templates to start from.
+- Scenarios evaluated as you change them, with each status in color, icon and
+  text.
+- Encrypted save and open, plain JSON and SVG export, undo and redo, search,
+  and keyboard shortcuts.
+- Memory hygiene: passwords and decrypted maps cleared, freed memory cleared,
+  no core dumps.
+
+## Next
 
 | Item | Description |
 | :--- | :---------- |
-| Import validation | Apply the same invariants to data loaded from external representations. |
-
-## Later milestones
-
-- Interactive visualization over the same domain model and evaluator
-  ([ADR 0003](docs/decisions/0003-a-tauri-preview-first-then-an-egui-desktop-app.md)):
-  a graph layout computed by the library, then a desktop app built with egui
-  that clears the password and the map from memory. The Tauri preview that
-  came first was retired
-  ([ADR 0004](docs/decisions/0004-retire-the-tauri-preview.md)).
-- Packaging and release workflows for supported platforms.
+| Release 0.1.0 | Signed packages for Linux (Flatpak, deb, rpm, Arch) and the crate, built reproducibly. |
+| 0.2: a sharper graph | Text and lines drawn at the real screen size at every zoom, instead of scaled after drawing, so the graph stays crisp; fewer cut labels. Done in egui-rflow. |
+| Independent review | A review of the encrypted format and its implementation, before real maps are recommended. |
+| More platforms | Windows and macOS builds of the desktop app. |
 
 ## Explicitly out of scope
 

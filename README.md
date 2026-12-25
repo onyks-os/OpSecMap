@@ -1,54 +1,42 @@
 <p align="center">
-  <img src="assets/opsecmap-mark.svg" alt="OpSecMap logo: two access routes leading to one resource" width="112" height="112">
+  <img src="assets/opsecmap-mark.svg" alt="OpSecMap logo: two access routes leading to one resource" width="96" height="96">
 </p>
 
 <h1 align="center">OpSecMap</h1>
 
-<p align="center">Map the resources you need to access or recover an account, and see what remains reachable after a loss.</p>
+<p align="center"><strong>If you lost your phone today, could you still get into your email?</strong><br>
+Map how your accounts depend on each other, and see what you can still reach after a loss.</p>
 
 <p align="center">
   <a href="https://github.com/onyks-os/OpSecMap/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/onyks-os/OpSecMap/ci.yml?branch=main&style=for-the-badge&logo=github" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/Rust-2021%20edition-orange?style=for-the-badge&logo=rust" alt="Rust 2021 edition">
-  <img src="https://img.shields.io/badge/status-early%20development-6b7280?style=for-the-badge" alt="Early development">
-  <a href="docs/web/index.md"><img src="https://img.shields.io/badge/docs-source-526CFE?style=for-the-badge&logo=materialformkdocs&logoColor=white" alt="Documentation source"></a>
+  <img src="https://img.shields.io/badge/status-preview-6b7280?style=for-the-badge" alt="Preview">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-green?style=for-the-badge" alt="AGPL-3.0-or-later license"></a>
 </p>
 
-<p align="center">
-  <a href="#project-status">Status</a> ·
-  <a href="#what-works-today">Current capabilities</a> ·
-  <a href="#run-the-example">Run the example</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#development-and-verification">Development</a> ·
-  <a href="#contributing">Contribute</a>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/web/assets/app-dark.png">
+  <img src="docs/web/assets/app-light.png" alt="The OpSecMap desktop app: lists of resources and routes on the left, and on the right a graph of an email and a bank account with the phone marked as lost. The email and the bank stay reachable through other routes; the authenticator app is marked undetermined.">
+</picture>
 
----
+<p align="center"><em>A fictional map after losing the phone: email and bank are still reachable (green) through other routes; the phone is lost (red).</em></p>
 
-If your phone disappears, can you still sign in to your email account? OpSecMap represents each access or recovery procedure as a **route**. A route can require several resources together, while another route offers an alternative. A scenario states what you still have and what is excluded; the Rust evaluator works out which resources the documented routes can reach.
+## What it does
 
-## Project status
+- **Map your accounts and devices** as resources, and the ways into each one as routes. A route can need several things at once (password manager **and** phone); several routes to the same account are alternatives.
+- **Ask "what if"**: mark what you still have and what you lost, and every resource turns green, red or yellow. A blocked route lists exactly what it is missing.
+- **Start in minutes** from templates for common accounts and devices (email, bank, phone, password manager…), then rename and adjust.
+- **Keep it private**: maps are saved encrypted with a password (Argon2id + XChaCha20-Poly1305). Nothing leaves your computer.
 
-OpSecMap is at an early, **source-only** stage. The crate's version is `0.1.0`, and the command-line program reads a map and scenarios as commands, interactively or from a file, and can save the map to an encrypted file and open it again. There is no graphical view or downloadable release yet. The [roadmap](ROADMAP.md) tracks those steps.
+It describes the routes you wrote down. It does not contact providers or check that a recovery would really be accepted.
 
-The result describes the routes in the map; it does not check whether a provider will accept a real recovery procedure. Do not place passwords, recovery codes, or other secrets in source files or examples.
+> [!WARNING]
+> **Preview: use fictional maps.** The encryption has not been independently reviewed yet, and a lost password is a lost map: there is no recovery.
 
-## What works today
+## Try it
 
-| In the Rust library | What it does |
-| :--- | :--- |
-| Resources and routes | Validates IDs, labels, route prerequisites, and references to resources in the map. A resource can be renamed without changing its ID. |
-| Scenarios | Declares resources initially available and resources excluded throughout evaluation. |
-| Access evaluation | Follows AND prerequisites and alternative routes through chains, even when the map contains cycles. |
-| Explanations | Records whether access was initial or derived through a chosen route; for unresolved targets, lists each blocked route and its missing prerequisites. |
-| Documentation coverage | Lets you state whether a resource's routes are documented completely, so an unresolved result can be read as a documented dead end or as undetermined. |
-| Safe removal | Removes routes and resources, refusing to remove a resource that a route still uses. |
+**Desktop app (Linux):** download the Flatpak from the latest [app build](https://github.com/onyks-os/OpSecMap/actions/workflows/package-flatpak-app.yml) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
 
-The CLI turns these into commands read from standard input, and can save the map to a password-encrypted file (Argon2id and XChaCha20-Poly1305) or export it as plain JSON. The encryption has not been independently reviewed: until the first release, prefer fictional maps.
-
-## Run the example
-
-You need Cargo and a Rust toolchain. `Cargo.toml` declares Rust 1.88 as the minimum version.
+**Command line**, with Rust 1.88 or later:
 
 ```sh
 git clone https://github.com/onyks-os/OpSecMap.git
@@ -56,56 +44,13 @@ cd OpSecMap
 cargo run -- --demo
 ```
 
-The demo creates four resources and two routes to `email`, and declares the routes to `email` completely documented. It exports the map to a temporary file and reopens it, then evaluates two scenarios on the reopened map:
-
 ```text
 Scenario: Phone lost
-Initial: recovery-sheet; excluded: phone
 email (Test email): accessible via email-recovery
-password-store (Test password manager): undetermined: documentation incomplete or not declared
 phone (Test phone): excluded by the scenario
-recovery-sheet (Test recovery sheet): available at start
-Blocked routes: none
-
-Scenario: Only password manager
-Initial: password-store; excluded: none
-email (Test email): not accessible with the documented procedures
-password-store (Test password manager): available at start
-phone (Test phone): undetermined: documentation incomplete or not declared
-recovery-sheet (Test recovery sheet): undetermined: documentation incomplete or not declared
-email-login -> email: missing phone
-email-recovery -> email: missing recovery-sheet
 ```
 
-In the first scenario the lost phone blocks login, but the recovery sheet still reaches `email`. In the second, no documented route works; because coverage for `email` is `Complete`, that is a dead end within this map, while resources with unknown coverage stay undetermined. `cargo run -- --version` prints the crate version.
-
-## Describe your own map
-
-Without arguments, `opsecmap` reads commands from standard input. The same demo map, written as commands:
-
-```text
-resource email Test email
-resource password-store Test password manager
-resource phone Test phone
-resource recovery-sheet Test recovery sheet
-route email-login email password-store,phone Email login
-route email-recovery email recovery-sheet Email recovery
-coverage email complete
-evaluate recovery-sheet phone
-```
-
-Type them after `cargo run`, or save them in a file and run `cargo run < commands.txt`; [`tests/fixtures/phone-lost.txt`](tests/fixtures/phone-lost.txt) is a complete example. `list` prints the current map as commands you can run again. The [CLI reference](docs/web/reference/cli.md) lists every command, status and exit code.
-
-### Save and open a map
-
-```text
-save maps/test.opsecmap
-open maps/test.opsecmap
-```
-
-`save` asks for a new password twice, without showing it, and writes the map encrypted, replacing any file already at that path. `open` replaces the current map with the one in the file, asking for the password if the file is encrypted. A file that is missing, damaged, larger than 1 MiB, of an unsupported version or opened with the wrong password is refused, and the map in use stays as it was. `export <path>` writes the map as plain JSON instead.
-
-> **A lost password is a lost map.** There is no password recovery. Keep a copy of the encrypted file in a second place and the password separately, for example in a password manager. The [encrypted format](docs/encrypted-format.md) lists what encryption does not protect against, such as a compromised computer; the plain format is in [docs/map-format.md](docs/map-format.md).
+The [CLI reference](docs/web/reference/cli.md) lists every command.
 
 ## How it works
 
@@ -115,29 +60,29 @@ password manager + phone ── login ────┐
 offline recovery sheet ── recovery ───┘
 ```
 
-The login route needs **both** the password manager and phone. The recovery route is an alternative. The evaluator starts with the resources marked available, applies every usable route, and repeats until no more resources become accessible. A cycle alone cannot create access.
+Login needs **both** the password manager and the phone; recovery is an alternative. Starting from what you still have, the evaluator applies every route it can, again and again, until nothing new becomes reachable. A cycle alone never creates access. The [architecture](docs/architecture.md) explains the model and its limits.
 
-For each accessible resource, the result distinguishes an initial assumption from access derived through a route. For an inaccessible, non-excluded target, it records which prerequisites are missing from each documented route. That information helps identify what to prepare or check before an incident; it is not proof that recovery is impossible in the real world. The [architecture document](docs/architecture.md) explains the model and its limits.
+## Documentation
 
-## Development and verification
+| | |
+| :--- | :--- |
+| [Try the desktop app](docs/web/how-to/try-the-desktop-app.md) | Install, first map in five minutes, keyboard |
+| [Harden your computer](docs/web/how-to/harden-your-computer.md) | Disk encryption, swap, what the app protects and what it cannot |
+| [Encrypted format](docs/encrypted-format.md) · [Map format](docs/map-format.md) | The files, byte by byte |
+| [Security assessment](docs/security-assessment.md) · [Decisions](docs/decisions/README.md) | Threat model, and why things are the way they are |
+| [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) | What is next, what changed |
+
+## Development
 
 ```sh
-cargo test
-cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
-make fuzz   # property tests, including arbitrary CLI input
+cargo test && cargo clippy --all-targets -- -D warnings   # library and CLI
+cd app && cargo test                                        # desktop app
 ```
 
-The tests cover validation, alternative routes, chains, cycles, exclusions, evidence, blocked routes, and the CLI run end to end on fixture files. CI runs them on stable, beta and the minimum Rust version, together with a dependency audit, CodeQL and a reproducible-build check. Release packaging and verification are prepared but nothing has been published yet.
+CI also runs property tests, a dependency audit, CodeQL, a reproducible-build check and the minimum Rust version. See [CONTRIBUTING.md](CONTRIBUTING.md); report security issues as the [security policy](SECURITY.md) says.
 
-## Contributing
-
-Bug reports, questions about the model, and small contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). For security issues, follow the [security policy](SECURITY.md).
-
-### Use of AI
-
-The maintainer is learning Rust and writes the core Rust engine. AI tools are used to help write tests and documentation, discuss the initial architecture, and make small supporting code changes that the maintainer reviews. The maintainer decides what belongs in the project and checks the resulting work.
+**Use of AI.** Since December 2026 the code, tests and documentation are written by an AI assistant (Claude), under the maintainer's direction. The maintainer decides what the project does and how it should look and behave, and checks the result; changes are merged once every CI check passes.
 
 ## License
 
-OpSecMap is licensed under the [GNU Affero General Public License v3.0 or later](LICENSE) (`AGPL-3.0-or-later`).
+[AGPL-3.0-or-later](LICENSE). The graph canvas is a separate MIT crate, [egui-rflow](https://github.com/onyks-os/egui-rflow).
