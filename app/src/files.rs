@@ -50,7 +50,14 @@ enum Dialog {
         repeat: SecretText,
     },
     /// A last warning before writing the map without encryption.
-    Export(PathBuf),
+    Export(PathBuf, Format),
+}
+
+/// What an export writes: the map's data, or a picture of its graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Json,
+    Svg,
 }
 
 /// The File menu's state between frames.
@@ -116,6 +123,17 @@ fn export(map: &DependencyMap, path: &Path) -> Result<String, String> {
     ))
 }
 
+/// Writes the graph as an SVG picture, as atomically as a map.
+fn export_picture(editor: &Editor, path: &Path) -> Result<String, String> {
+    let picture = Zeroizing::new(crate::svg::picture(editor));
+    write_map_file(path, picture.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "exported a picture of {} to {} (NOT ENCRYPTED)",
+        counts(editor.map()),
+        file_name(path)
+    ))
+}
+
 /// A new password must not be empty and must be typed twice the same.
 fn check_new_password(password: &SecretText, repeat: &SecretText) -> Result<(), String> {
     if password.is_empty() {
@@ -167,6 +185,13 @@ impl Files {
             if ui.button("Export as plain JSON…").clicked() {
                 self.pick_export();
             }
+            if ui
+                .button("Export picture as SVG…")
+                .on_hover_text("The graph as a picture, to print or put in a document")
+                .clicked()
+            {
+                self.pick_picture();
+            }
         });
     }
 
@@ -209,7 +234,7 @@ impl Files {
                 password,
                 repeat,
             } => save_dialog(ctx, path, password, repeat),
-            Dialog::Export(path) => export_dialog(ctx, path),
+            Dialog::Export(path, format) => export_dialog(ctx, path, *format),
         };
         match choice {
             Choice::Nothing => {}
@@ -255,8 +280,11 @@ impl Files {
                     self.notice = Some(message);
                     editor.mark_saved();
                 }),
-            Dialog::Export(path) => {
+            Dialog::Export(path, Format::Json) => {
                 export(editor.map(), path).map(|message| self.notice = Some(message))
+            }
+            Dialog::Export(path, Format::Svg) => {
+                export_picture(editor, path).map(|message| self.notice = Some(message))
             }
         };
         match done {
@@ -338,7 +366,17 @@ impl Files {
             .set_file_name("map.json")
             .save_file()
         {
-            self.dialog = Dialog::Export(path);
+            self.dialog = Dialog::Export(path, Format::Json);
+        }
+    }
+
+    fn pick_picture(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("SVG picture", &["svg"])
+            .set_file_name("map.svg")
+            .save_file()
+        {
+            self.dialog = Dialog::Export(path, Format::Svg);
         }
     }
 }
@@ -429,16 +467,21 @@ fn save_dialog(
         .inner
 }
 
-fn export_dialog(ctx: &egui::Context, path: &Path) -> Choice {
+fn export_dialog(ctx: &egui::Context, path: &Path, format: Format) -> Choice {
+    let warning = match format {
+        Format::Json => {
+            "⚠ The file will NOT be encrypted: anyone who can read it sees the whole map."
+        }
+        Format::Svg => {
+            "⚠ The picture will NOT be encrypted: anyone who can see it sees every \
+             resource and route, with their names. Print it, or keep it where you keep \
+             the map, and delete it when you are done."
+        }
+    };
     egui::Modal::new(Id::unique("export"))
         .show(ctx, |ui| {
             ui.heading(format!("Export to {}", file_name(path)));
-            ui.label(
-                RichText::new(
-                    "⚠ The file will NOT be encrypted: anyone who can read it sees the whole map.",
-                )
-                .strong(),
-            );
+            ui.label(RichText::new(warning).strong());
             buttons(ui, "Export without encryption")
         })
         .inner

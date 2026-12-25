@@ -17,6 +17,9 @@ tagged or published release yet.
 
 ### Added
 
+- The desktop app exports the graph as an SVG picture (**File** › **Export
+  picture as SVG…**), drawn like the screen in the light palette, after a
+  warning that the picture is not encrypted.
 - Keyboard shortcuts in the desktop app: Ctrl+N, Ctrl+O and Ctrl+S for the
   File menu, Delete to remove the node that has focus, and F to show the whole
   map. Menus show each item's keys.

@@ -78,7 +78,9 @@ them as they are.
 The **File** menu has **Save encrypted…**, which asks where to save and then
 for a password twice, and **Export as plain JSON…**, which writes the same map
 as readable text, not encrypted. Files open in the command line, and the other
-way round. If the map has unsaved changes, opening
+way round. **Export picture as SVG…** writes the graph as a picture, to print
+or put in a document; SVG opens in any web browser. Like the JSON export, it
+is not encrypted, and the app says so before writing it. If the map has unsaved changes, opening
 another one or starting a new one asks first.
 
 ## Use it from the keyboard

@@ -15,6 +15,7 @@ mod files;
 mod graph;
 mod panels;
 mod secret;
+mod svg;
 mod templates;
 mod theme;
 
