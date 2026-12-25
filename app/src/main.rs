@@ -44,7 +44,7 @@ impl eframe::App for App {
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 self.files.menu(ui, &mut self.editor);
-                edit_menu(ui, &mut self.editor);
+                edit_menu(ui, &mut self.editor, &mut self.graph);
                 self.add_menu(ui);
                 self.files.status(ui, &self.editor);
             });
@@ -92,8 +92,8 @@ const REDO_SHIFT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Key::Z,
 );
 
-/// The Edit menu: undo and redo changes to the map.
-fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor) {
+/// The Edit menu: undo and redo changes to the map, and find a node.
+fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor, graph: &mut graph::GraphView) {
     ui.menu_button("Edit", |ui| {
         let undo = egui::Button::new("Undo").shortcut_text(ui.ctx().format_shortcut(&UNDO));
         if ui.add_enabled(editor.can_undo(), undo).clicked() {
@@ -102,6 +102,11 @@ fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor) {
         let redo = egui::Button::new("Redo").shortcut_text(ui.ctx().format_shortcut(&REDO));
         if ui.add_enabled(editor.can_redo(), redo).clicked() {
             editor.redo();
+        }
+        ui.separator();
+        let find = egui::Button::new("Find…").shortcut_text(ui.ctx().format_shortcut(&graph::FIND));
+        if ui.add(find).clicked() {
+            graph.open_search();
         }
     });
 }

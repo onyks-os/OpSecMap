@@ -17,6 +17,9 @@ tagged or published release yet.
 
 ### Added
 
+- Find in the desktop app: **Edit** › **Find…** (Ctrl+F) searches resources
+  and routes by name or ID, and the view glides to each match. The keys +, −
+  and 0 zoom the graph.
 - The desktop app exports the graph as an SVG picture (**File** › **Export
   picture as SVG…**), drawn like the screen in the light palette, after a
   warning that the picture is not encrypted.
@@ -171,6 +174,7 @@ tagged or published release yet.
 - The README is shorter, opens with screenshots of the desktop app in light
   and dark mode, and points to the documentation for details; the roadmap and
   the documentation's home page describe the app as it is now.
+- The desktop app uses egui-rflow 0.2, which now draws the graph's edges.
 - `to_json` writes into a buffer of exactly the text's size, measured first,
   so the buffer never grows and leaves no partial copies of the map in freed
   memory. Its signature is unchanged.

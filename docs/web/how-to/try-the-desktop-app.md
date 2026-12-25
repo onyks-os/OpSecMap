@@ -97,9 +97,17 @@ that has focus, and Delete removes it.
 | Ctrl+S | Save encrypted |
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
+| Ctrl+F | Find a resource or route by name or ID |
 | F | Show the whole map |
+| + and − | Zoom in and out |
+| 0 | Back to 100 % |
 | F2 | Rename the node that has focus |
 | Delete | Remove the node that has focus |
+
+**Edit** › **Find…** (Ctrl+F) opens a search box over the graph. As you type,
+the view glides to the first resource or route whose name or ID contains the
+text, and highlights it; Enter goes to the next one, Shift+Enter to the one
+before, and Escape closes the box.
 
 While you type in a text field, the keys act on the text instead: there
 Ctrl+Z undoes typing, and F is a letter. The menus show the same keys next

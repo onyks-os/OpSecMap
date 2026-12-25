@@ -104,20 +104,6 @@ pub fn picture_size(layout: &Layout) -> Vec2 {
     )
 }
 
-/// The four points of the curve from `from` to `to`: from the bottom of
-/// `from` to the top of `to`, or, for an edge that closes a cycle, from the
-/// top of `from` back up to the bottom of `to`.
-#[must_use]
-pub fn curve(from: Rect, to: Rect, reversed: bool) -> [Pos2; 4] {
-    let (start, end) = if reversed {
-        (from.center_top(), to.center_bottom())
-    } else {
-        (from.center_bottom(), to.center_top())
-    };
-    let bend = vec2(0.0, (end.y - start.y) / 2.0);
-    [start, start + bend, end - bend, end]
-}
-
 /// Shortens `text` to at most `max` characters, ending with "…" if cut.
 #[must_use]
 pub fn shorten(text: &str, max: usize) -> String {
@@ -142,6 +128,49 @@ pub struct GraphView {
     naming: Option<Naming>,
     /// Where each node is drawn while it glides to a new place.
     motion: Motion<Node>,
+    /// The search box, while it is open.
+    search: Option<Search>,
+}
+
+/// Ctrl+F: the shortcut of Edit › Find.
+pub const FIND: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::F);
+
+/// The search box over the canvas, and which match is shown.
+#[derive(Debug, Default)]
+struct Search {
+    text: String,
+    /// The match shown, counted from 0 in layout order.
+    current: usize,
+    /// The node the view last glided to, so it glides once per match.
+    shown: Option<Node>,
+    focus: bool,
+}
+
+/// The nodes whose label or ID contains `text`, ignoring case, in layout
+/// order: top to bottom, left to right. Nothing for an empty text.
+#[must_use]
+pub fn find(editor: &Editor, text: &str) -> Vec<Node> {
+    let text = text.trim().to_lowercase();
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let hit = |id: &str, label: &str| {
+        id.to_lowercase().contains(&text) || label.to_lowercase().contains(&text)
+    };
+    let mut nodes: Vec<_> = editor.layout().nodes().iter().collect();
+    nodes.sort_by_key(|placed| (placed.layer, placed.position));
+    nodes
+        .into_iter()
+        .filter(|placed| match &placed.node {
+            Node::Resource(id) => hit(id.as_str(), editor.map().find(id).map_or("", |r| r.label())),
+            Node::Route(id) => hit(
+                id.as_str(),
+                editor.map().find_route(id).map_or("", |r| r.label()),
+            ),
+        })
+        .map(|placed| placed.node.clone())
+        .collect()
 }
 
 /// What a name typed over the canvas is for.
@@ -194,8 +223,13 @@ impl GraphView {
             self.canvas.fit_at_once();
             self.linking = None;
             self.naming = None;
+            self.search = None;
             self.motion.reset();
         }
+        if ui.input_mut(|i| i.consume_shortcut(&FIND)) {
+            self.open_search();
+        }
+        let found = self.found(editor);
         let content = flow::bounds(picture_size(editor.layout()));
         let linking = self.linking.clone();
         let motion = &mut self.motion;
@@ -216,7 +250,13 @@ impl GraphView {
                 .collect();
             let mut actions = Vec::new();
             let hit = interact(ui, &rects, editor, linking, &mut actions);
-            draw(ui, editor, &rects, hit.lit.as_ref(), &opacity);
+            draw(
+                ui,
+                editor,
+                &rects,
+                hit.lit.as_ref().or(found.as_ref()),
+                &opacity,
+            );
             if let (Some(from), Some(pointer)) = (&hit.linking, scene_pointer(ui)) {
                 if let Some(from) = rects.get(&Node::Resource(from.clone())) {
                     draw_link(ui, *from, pointer);
@@ -269,6 +309,115 @@ impl GraphView {
             self.apply(ui, editor, action);
         }
         self.name_box(ui, editor);
+        self.search_box(ui, editor, area);
+        self.glide_to_match(ui, editor);
+    }
+
+    /// Opens the search box, or puts the keyboard back in it.
+    pub fn open_search(&mut self) {
+        self.search.get_or_insert_with(Search::default).focus = true;
+    }
+
+    /// The match shown now, if the search box is open and anything matches.
+    fn found(&self, editor: &Editor) -> Option<Node> {
+        let search = self.search.as_ref()?;
+        let matches = find(editor, &search.text);
+        matches.get(search.current % matches.len().max(1)).cloned()
+    }
+
+    /// Glides to the match shown, once each time it changes.
+    fn glide_to_match(&mut self, ui: &Ui, editor: &Editor) {
+        let found = self.found(editor);
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        if found == search.shown {
+            return;
+        }
+        search.shown.clone_from(&found);
+        if let Some(rect) = found.and_then(|node| place(editor.layout(), Pos2::ZERO).remove(&node))
+        {
+            self.canvas.show_rect(ui, rect);
+        }
+    }
+
+    /// The search box at the top right of the canvas. Typing searches;
+    /// Enter shows the next match and Shift+Enter the one before; Escape or
+    /// the cross closes it.
+    fn search_box(&mut self, ui: &Ui, editor: &Editor, area: Rect) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let count = find(editor, &search.text).len();
+        let mut close = false;
+        egui::Area::new(ui.scope_id().with("search"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::RIGHT_TOP)
+            .fixed_pos(area.right_top() + vec2(-12.0, 40.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let label = ui.label("Find");
+                        let field = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut search.text)
+                                    .hint_text("name or ID")
+                                    .desired_width(180.0),
+                            )
+                            .labelled_by(label.id);
+                        if search.focus {
+                            field.request_focus();
+                            search.focus = false;
+                        }
+                        if field.changed() {
+                            search.current = 0;
+                        }
+                        let enter =
+                            field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        let back = ui.input(|i| i.modifiers.shift);
+                        let step = |search: &mut Search, forward: bool| {
+                            if count > 0 {
+                                search.current = if forward {
+                                    (search.current + 1) % count
+                                } else {
+                                    (search.current + count - 1) % count
+                                };
+                            }
+                        };
+                        if enter {
+                            step(search, !back);
+                            search.focus = true;
+                        }
+                        let status = match count {
+                            _ if search.text.trim().is_empty() => String::new(),
+                            0 => "no match".to_string(),
+                            _ => format!("{} of {count}", search.current % count + 1),
+                        };
+                        ui.label(status);
+                        let more = count > 1;
+                        if ui
+                            .add_enabled(more, egui::Button::new("⏶"))
+                            .on_hover_text("Previous match (Shift+Enter)")
+                            .clicked()
+                        {
+                            step(search, false);
+                        }
+                        if ui
+                            .add_enabled(more, egui::Button::new("⏷"))
+                            .on_hover_text("Next match (Enter)")
+                            .clicked()
+                        {
+                            step(search, true);
+                        }
+                        if ui.button("✕").on_hover_text("Close (Escape)").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+        if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.search = None;
+        }
     }
 
     /// Opens the name box for a new resource at `at`, on the screen.
@@ -717,28 +866,7 @@ pub fn draw(
         };
         let mut painter = ui.painter().clone();
         painter.multiply_opacity(opaque(&edge.from).min(opaque(&edge.to)));
-        let points = curve(from, to, edge.reversed);
-        let bezier =
-            CubicBezierShape::from_points_stroke(points, false, Color32::TRANSPARENT, line);
-        if edge.reversed {
-            painter.extend(Shape::dashed_line(
-                &bezier.flatten(Some(0.5)),
-                line,
-                6.0,
-                4.0,
-            ));
-        } else {
-            painter.add(bezier);
-        }
-        // The arrowhead points along the last part of the curve: down, or up
-        // for a reversed edge.
-        let tip = points[3];
-        let back = if edge.reversed { 9.0 } else { -9.0 };
-        painter.add(Shape::convex_polygon(
-            vec![tip, tip + vec2(-5.0, back), tip + vec2(5.0, back)],
-            line.color,
-            Stroke::NONE,
-        ));
+        flow::edge(&painter, from, to, edge.reversed, line);
     }
 
     for (node, rect) in rects {
@@ -949,22 +1077,6 @@ mod tests {
         for (node, rect) in &at_zero {
             assert_eq!(moved[node], rect.translate(vec2(100.0, 50.0)));
         }
-    }
-
-    #[test]
-    fn a_reversed_edge_leaves_from_the_top_and_points_back_up() {
-        let upper = Rect::from_center_size(Pos2::new(100.0, 50.0), RESOURCE);
-        let lower = Rect::from_center_size(Pos2::new(100.0, 154.0), RESOURCE);
-        let down = curve(upper, lower, false);
-        assert_eq!(
-            (down[0], down[3]),
-            (upper.center_bottom(), lower.center_top())
-        );
-        let back = curve(lower, upper, true);
-        assert_eq!(
-            (back[0], back[3]),
-            (lower.center_top(), upper.center_bottom())
-        );
     }
 
     #[test]
@@ -1312,6 +1424,61 @@ mod tests {
             (view.canvas.zoom() - fitted).abs() < 1e-3,
             "back to the fit"
         );
+    }
+
+    #[test]
+    fn find_matches_labels_and_ids_in_layout_order_ignoring_case() {
+        let editor = chain();
+        assert_eq!(super::find(&editor, "PHONE"), vec![resource("phone")]);
+        // "Test" is in every label: phone, then the route, then email.
+        let all = super::find(&editor, "test");
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0], resource("phone"));
+        assert_eq!(all[2], resource("email"));
+        assert_eq!(super::find(&editor, "  "), Vec::<Node>::new());
+        assert_eq!(super::find(&editor, "nothing"), Vec::<Node>::new());
+    }
+
+    #[test]
+    fn ctrl_f_opens_the_search_and_the_view_glides_to_the_match() {
+        let context = egui::Context::default();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        for _ in 0..2 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        let ctrl_f = egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        frame(&context, &mut view, &mut editor, vec![ctrl_f]);
+        assert!(view.search.is_some(), "Ctrl+F opened the search box");
+        assert!(context.text_edit_focused(), "the box has the keyboard");
+
+        let typed = egui::Event::Text("email".to_string());
+        frame(&context, &mut view, &mut editor, vec![typed]);
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert_eq!(view.found(&editor), Some(resource("email")));
+        let email = place(editor.layout(), Pos2::ZERO)[&resource("email")];
+        let center = view.canvas.to_screen(email.center());
+        assert!(
+            (center - Pos2::new(400.0, 300.0 + 20.0)).length() < 40.0,
+            "email is near the middle of the canvas: {center:?}"
+        );
+
+        let escape = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&context, &mut view, &mut editor, vec![escape]);
+        assert!(view.search.is_none(), "Escape closed it");
     }
 
     fn resource_id(id: &str) -> ResourceId {
