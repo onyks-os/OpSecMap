@@ -30,8 +30,9 @@ memory to disk, so use it only with an encrypted disk, or disable it.
 If the program crashes, the system can save its memory, including an open map,
 to a file.
 
-- The egui desktop app turns crash dumps off by itself on Linux. For the CLI,
-  run `ulimit -c 0` first in the shell where you start it.
+- On Linux, the CLI and the egui desktop app turn crash dumps off for
+  themselves when they start. On other systems, or for an older version, run
+  `ulimit -c 0` first in the shell where you start the CLI.
 - On Linux with systemd, `coredumpctl list` shows saved dumps. To stop saving
   them for every program, create `/etc/systemd/coredump.conf.d/disable.conf`
   with:
@@ -42,19 +43,18 @@ to a file.
   ProcessSizeMax=0
   ```
 
-## 4. Use a memory allocator that clears freed memory (Linux)
+## 4. Use a hardened memory allocator (Linux)
 
-The egui desktop app already clears every block of memory it frees. The CLI,
-like most Rust programs, gets memory from the system allocator. When
-a buffer is freed, for instance a copy that `serde_json` made while reading a
-map, its contents usually stay in memory until the space is reused.
+The CLI and the egui desktop app already clear every block of memory they
+free, so a copy that `serde_json` made while reading a map does not stay
+behind. They still get their memory from the system allocator, which a
+hardened one can replace for extra defenses.
 
 [hardened_malloc](https://github.com/GrapheneOS/hardened_malloc), from
-GrapheneOS, can replace the system allocator without rebuilding OpSecMap. By
-default it overwrites small allocations with zeros when they are freed, and
-returns large ones to the kernel, which clears them before giving them to
-another program. It also adds guard pages and randomization against memory
-corruption.
+GrapheneOS, can replace the system allocator without rebuilding OpSecMap. It
+adds guard pages and randomization against memory corruption, and returns
+large allocations to the kernel, which clears them before giving them to
+another program.
 
 It does **not** clear data the program is still using, the stack, the CPU
 registers or the terminal's buffers, and it does not keep memory out of swap.

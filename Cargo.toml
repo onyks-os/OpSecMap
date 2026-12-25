@@ -20,12 +20,36 @@ exclude = ["docs/", ".github/", "tests/fixtures/", "app/"]
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
-# Reads the map password from the terminal without echoing it.
-rpassword = "7"
+# Reads the map password from the terminal without echoing it. CLI only.
+rpassword = { version = "7", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Clears passwords, keys and decrypted maps from memory when they are dropped.
 zeroize = "1"
+# CLI only: a global allocator, from 1Password, that clears every block when
+# it is freed. No dependencies.
+zeroizing-alloc = { version = "0.1", optional = true }
+
+# CLI only: turns off core dumps at start (`PR_SET_DUMPABLE`) without unsafe code.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"], optional = true }
+
+[features]
+default = ["cli"]
+# The `opsecmap` command and what only it needs. A program that uses the
+# library alone can turn it off: `default-features = false`.
+cli = ["dep:rpassword", "dep:zeroizing-alloc", "dep:rustix"]
+
+[[bin]]
+name = "opsecmap"
+path = "src/main.rs"
+required-features = ["cli"]
+
+# Runs the `opsecmap` binary, so it needs the CLI too.
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
+required-features = ["cli"]
 
 [dev-dependencies]
 proptest = "1"

@@ -72,9 +72,11 @@ it exists for tests and fictional maps (see [Limits](#limits)).
   terminal or the keyboard can read the password and the map.
 - **Not every copy in memory is cleared.** The password, the key and the
   decrypted JSON are held in `Zeroizing` buffers, which are overwritten when
-  dropped. Copies made inside `serde_json` while reading and writing, and the
-  map itself, are not; memory written to swap or to a hibernation file can keep
-  them on disk.
+  dropped. The CLI and the egui app also clear every block of memory they
+  free, which covers the copies made inside `serde_json`; a program that uses
+  the library with its own allocator does not get that. The map still in use
+  is not cleared, and memory written to swap or to a hibernation file can keep
+  it on disk.
 - **The stack and the CPU registers are not cleared.** While a secret is being
   used, the compiler may put copies of it, or of values computed from it, in
   local variables on the stack and in registers. `Zeroizing` clears only the

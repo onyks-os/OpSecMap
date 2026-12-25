@@ -16,6 +16,26 @@ use std::{env, fs};
 use cli::command::{self, Command};
 use cli::session::Session;
 use opsecmap::VERSION;
+use zeroizing_alloc::ZeroAlloc;
+
+/// Every block of memory is cleared when it is freed: the copies left behind
+/// when a password or a decrypted map grows, or passes through the JSON
+/// parser, do not stay in freed memory. `Zeroizing` still clears the
+/// long-lived buffers as soon as they are dropped.
+#[global_allocator]
+static ALLOCATOR: ZeroAlloc<std::alloc::System> = ZeroAlloc(std::alloc::System);
+
+/// A crash must not write the process's memory, with its passwords and maps,
+/// to a core dump. This also stops other processes of the same user from
+/// reading its memory through `ptrace` without root.
+fn forbid_core_dumps() {
+    #[cfg(target_os = "linux")]
+    if let Err(error) =
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+    {
+        eprintln!("opsecmap: could not turn off core dumps: {error}");
+    }
+}
 
 /// Commands that build the fictional demo map.
 const DEMO_MAP: &[&str] = &[
@@ -175,6 +195,7 @@ fn run_session() -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    forbid_core_dumps();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args
         .iter()

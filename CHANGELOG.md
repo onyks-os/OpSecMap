@@ -17,6 +17,14 @@ tagged or published release yet.
 
 ### Added
 
+- The CLI clears all freed memory, with the same allocator as the egui app,
+  and on Linux turns off core dumps at start, which also keeps other programs
+  of the same user from reading its memory. A test checks that its `/proc`
+  entry belongs to root once it runs.
+- A `cli` feature, on by default, for the command and its three crates
+  (`rpassword`, `rustix`, `zeroizing-alloc`): a program that uses only the
+  library turns it off with `default-features = false`, as the egui app now
+  does.
 - Initial project scaffold generated from
   [TemplateRepository](https://github.com/onyks-os/TemplateRepository).
 - Validated resource and route identifiers.

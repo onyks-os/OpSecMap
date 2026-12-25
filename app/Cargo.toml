@@ -30,7 +30,9 @@ eframe = { version = "0.38", default-features = false, features = [
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 # The graph canvas: same maintainer, its own repository, MIT.
 egui-rflow = "0.1"
-opsecmap = { path = ".." }
+# The library alone: the app has its own allocator and core dump guard, and no
+# terminal password prompt.
+opsecmap = { path = "..", default-features = false }
 rfd = "0.18"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 # Clears passwords and decrypted maps; already in the library's tree.

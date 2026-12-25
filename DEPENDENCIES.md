@@ -8,12 +8,18 @@
 | Runtime crate | `argon2` | `0.6`, default features off, `alloc` | Derives the encryption key from the map password (Argon2id). |
 | Runtime crate | `chacha20poly1305` | `0.11`, default features off, `alloc` | Encrypts and authenticates map files (XChaCha20-Poly1305). |
 | Runtime crate | `getrandom` | `0.4` | Random salt and nonce from the operating system. |
-| Runtime crate | `rpassword` | `7` | Reads the map password from the terminal without echo. |
+| CLI crate | `rpassword` | `7`, feature `cli` | Reads the map password from the terminal without echo. |
+| CLI crate | `rustix` | `1`, features `std`, `process`; Linux, feature `cli` | Turns off core dumps at start (`PR_SET_DUMPABLE`). |
+| CLI crate | `zeroizing-alloc` | `0.1`, feature `cli` | Global allocator, from 1Password, that clears every block when it is freed. No dependencies. |
 | Runtime crate | `serde` | `1` | Serialization of the map file format. |
 | Runtime crate | `serde_json` | `1` | Reading and writing the map file as JSON. |
 | Runtime crate | `zeroize` | `1` | Clears passwords, keys and decrypted maps from memory. |
 | Development crate | `proptest` | `1` | Property tests for validated identifiers. |
 | Build toolchain | Rust and Cargo | Rust 1.88 declared in `Cargo.toml` | Build and test the crate. |
+
+The `cli` feature, on by default, builds the `opsecmap` command and brings
+the three CLI crates. A program that uses only the library turns it off with
+`default-features = false`, as the egui app does.
 
 ### egui app
 

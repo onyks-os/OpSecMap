@@ -461,3 +461,34 @@ fn save_export_and_open_require_a_path() {
          error (line 3): missing argument: path\n"
     );
 }
+
+/// The CLI turns off core dumps at start. Linux then hands the process's
+/// `/proc` entry to root, which is what keeps other programs of the same
+/// user from reading its memory.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_cli_cannot_be_dumped_or_read_by_other_programs() {
+    use std::os::unix::fs::MetadataExt;
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_opsecmap"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start opsecmap");
+    let status = PathBuf::from(format!("/proc/{}/status", child.id()));
+    // The flag is set first thing in main; give the process a moment to get there.
+    let mut owner = None;
+    for _ in 0..100 {
+        owner = fs::metadata(&status).ok().map(|m| m.uid());
+        if owner == Some(0) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    drop(child.stdin.take());
+    child
+        .wait()
+        .expect("opsecmap exits at the end of its input");
+    assert_eq!(owner, Some(0), "/proc entry owned by root once undumpable");
+}
