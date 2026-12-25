@@ -17,6 +17,9 @@ tagged or published release yet.
 
 ### Added
 
+- Keyboard shortcuts in the desktop app: Ctrl+N, Ctrl+O and Ctrl+S for the
+  File menu, Delete to remove the node that has focus, and F to show the whole
+  map. Menus show each item's keys.
 - The desktop app can undo and redo changes to the map, up to the last 100,
   from the new **Edit** menu or with Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z).
   Undoing back to the saved map clears the unsaved mark. `DependencyMap`,

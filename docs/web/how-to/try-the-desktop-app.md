@@ -85,8 +85,23 @@ another one or starting a new one asks first.
 
 Every action is a button, menu or form field reachable with the Tab key, and
 screen readers such as Orca read them through AccessKit. The graph's nodes are
-buttons too: Enter or Space changes a resource's role, and F2 renames the node
-that has focus. The **Resources**, **Routes**, **Scenario** and **Result**
+buttons too: Enter or Space changes a resource's role, F2 renames the node
+that has focus, and Delete removes it.
+
+| Keys | Action |
+| :--- | :----- |
+| Ctrl+N | New map |
+| Ctrl+O | Open a map |
+| Ctrl+S | Save encrypted |
+| Ctrl+Z | Undo |
+| Ctrl+Y or Ctrl+Shift+Z | Redo |
+| F | Show the whole map |
+| F2 | Rename the node that has focus |
+| Delete | Remove the node that has focus |
+
+While you type in a text field, the keys act on the text instead: there
+Ctrl+Z undoes typing, and F is a letter. The menus show the same keys next
+to their items. The **Resources**, **Routes**, **Scenario** and **Result**
 sections hold the same information as text, and add or remove anything the
 graph can.
 

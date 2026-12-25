@@ -248,10 +248,19 @@ impl GraphView {
                     }
                 }
             });
-            if ui.button("Show the whole map").clicked() {
+            if ui
+                .add(egui::Button::new("Show the whole map").shortcut_text("F"))
+                .clicked()
+            {
                 actions.push(Action::Fit);
             }
         });
+        // F shows the whole map, unless a text field has the keyboard.
+        if !ui.ctx().text_edit_focused()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F))
+        {
+            actions.push(Action::Fit);
+        }
 
         if editor.map().is_empty() {
             empty_card(ui, area, &mut actions);
@@ -554,8 +563,14 @@ fn resource_response(
     if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F2)) {
         actions.push(rename.clone());
     }
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+        actions.push(Action::RemoveResource(id.clone()));
+    }
     response.context_menu(|ui| {
-        if ui.button("Rename…").clicked() {
+        if ui
+            .add(egui::Button::new("Rename…").shortcut_text("F2"))
+            .clicked()
+        {
             actions.push(rename.clone());
         }
         ui.menu_button("Scenario", |ui| {
@@ -582,7 +597,10 @@ fn resource_response(
             }
         });
         ui.separator();
-        if ui.button("Remove").clicked() {
+        if ui
+            .add(egui::Button::new("Remove").shortcut_text("Del"))
+            .clicked()
+        {
             actions.push(Action::RemoveResource(id.clone()));
         }
     });
@@ -610,8 +628,14 @@ fn route_response(
     if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::F2)) {
         actions.push(rename.clone());
     }
+    if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Delete)) {
+        actions.push(Action::RemoveRoute(id.clone()));
+    }
     response.context_menu(|ui| {
-        if ui.button("Rename…").clicked() {
+        if ui
+            .add(egui::Button::new("Rename…").shortcut_text("F2"))
+            .clicked()
+        {
             actions.push(rename.clone());
         }
         if let Some(route) = route {
@@ -628,7 +652,10 @@ fn route_response(
             });
         }
         ui.separator();
-        if ui.button("Remove route").clicked() {
+        if ui
+            .add(egui::Button::new("Remove route").shortcut_text("Del"))
+            .clicked()
+        {
             actions.push(Action::RemoveRoute(id.clone()));
         }
     });
@@ -1232,6 +1259,59 @@ mod tests {
         );
         frame(&context, &mut view, &mut editor, Vec::new());
         assert_eq!(editor.role(&resource_id("phone")), Role::Initial);
+    }
+
+    #[test]
+    fn delete_removes_the_focused_node_and_f_shows_the_whole_map() {
+        let context = egui::Context::default();
+        let mut editor = chain();
+        let mut view = GraphView::default();
+        for _ in 0..3 {
+            frame(&context, &mut view, &mut editor, Vec::new());
+        }
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Phone has the focus, as in the test above; a route needs it, so
+        // the library refuses, and says why.
+        for _ in 0..6 {
+            frame(&context, &mut view, &mut editor, vec![key(egui::Key::Tab)]);
+        }
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![key(egui::Key::Delete)],
+        );
+        assert!(
+            editor.error().is_some_and(|e| e.contains("used by routes")),
+            "Delete tried to remove phone: {:?}",
+            editor.error()
+        );
+        assert_eq!(editor.map().resources().len(), 2);
+
+        // Zoomed in, F brings the whole map back in view.
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let fitted = view.canvas.zoom();
+        let over = egui::Event::PointerMoved(Pos2::new(400.0, 300.0));
+        frame(
+            &context,
+            &mut view,
+            &mut editor,
+            vec![over, egui::Event::Zoom(4.0)],
+        );
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert!(view.canvas.zoom() > fitted * 1.5, "zoomed in");
+        frame(&context, &mut view, &mut editor, vec![key(egui::Key::F)]);
+        frame(&context, &mut view, &mut editor, Vec::new());
+        assert!(
+            (view.canvas.zoom() - fitted).abs() < 1e-3,
+            "back to the fit"
+        );
     }
 
     fn resource_id(id: &str) -> ResourceId {

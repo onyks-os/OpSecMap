@@ -133,23 +133,58 @@ fn map_filter(dialog: rfd::FileDialog) -> rfd::FileDialog {
         .add_filter("All files", &["*"])
 }
 
+const NEW: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
+const OPEN: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
+const SAVE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+
 impl Files {
     /// The File menu, for the window's top bar.
     pub fn menu(&mut self, ui: &mut Ui, editor: &mut Editor) {
         ui.menu_button("File", |ui| {
-            if ui.button("New map").clicked() {
+            let shortcut = |s| ui.ctx().format_shortcut(&s);
+            let (new, open, save) = (shortcut(NEW), shortcut(OPEN), shortcut(SAVE));
+            if ui
+                .add(egui::Button::new("New map").shortcut_text(new))
+                .clicked()
+            {
                 self.ask_replace(editor, Replace::New);
             }
-            if ui.button("Open…").clicked() {
+            if ui
+                .add(egui::Button::new("Open…").shortcut_text(open))
+                .clicked()
+            {
                 self.ask_replace(editor, Replace::Open);
             }
-            if ui.button("Save encrypted…").clicked() {
+            if ui
+                .add(egui::Button::new("Save encrypted…").shortcut_text(save))
+                .clicked()
+            {
                 self.pick_save();
             }
             if ui.button("Export as plain JSON…").clicked() {
                 self.pick_export();
             }
         });
+    }
+
+    /// A dialog is open: the window's shortcuts wait until it closes.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        !matches!(self.dialog, Dialog::None)
+    }
+
+    /// Ctrl+N, Ctrl+O and Ctrl+S, as the File menu's items.
+    pub fn shortcuts(&mut self, ctx: &egui::Context, editor: &mut Editor) {
+        if ctx.input_mut(|i| i.consume_shortcut(&NEW)) {
+            self.ask_replace(editor, Replace::New);
+        } else if ctx.input_mut(|i| i.consume_shortcut(&OPEN)) {
+            self.ask_replace(editor, Replace::Open);
+        } else if ctx.input_mut(|i| i.consume_shortcut(&SAVE)) {
+            self.pick_save();
+        }
     }
 
     /// Whether there are unsaved changes, and the last notice, for the top

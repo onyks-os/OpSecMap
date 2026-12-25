@@ -48,7 +48,12 @@ impl eframe::App for App {
                 self.files.status(ui, &self.editor);
             });
         });
-        edit_shortcuts(ui.ctx(), &mut self.editor);
+        // Shortcuts wait while a dialog is open or a text field has the
+        // keyboard: there Ctrl+Z undoes typing, as egui does by itself.
+        if !self.files.busy() && !ui.ctx().text_edit_focused() {
+            self.files.shortcuts(ui.ctx(), &mut self.editor);
+            edit_shortcuts(ui.ctx(), &mut self.editor);
+        }
         panels::show(ui, &mut self.editor, &mut self.forms, &mut self.graph);
         self.files.dialogs(ui.ctx(), &mut self.editor);
     }
@@ -100,12 +105,8 @@ fn edit_menu(ui: &mut egui::Ui, editor: &mut Editor) {
     });
 }
 
-/// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), unless a text field has the
-/// keyboard: there they undo typing, as egui does by itself.
+/// Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), as the Edit menu's items.
 fn edit_shortcuts(ctx: &egui::Context, editor: &mut Editor) {
-    if ctx.egui_wants_keyboard_input() {
-        return;
-    }
     // The longer shortcut first: Ctrl+Z would also match Ctrl+Shift+Z.
     if ctx.input_mut(|i| i.consume_shortcut(&REDO_SHIFT) || i.consume_shortcut(&REDO)) {
         editor.redo();
