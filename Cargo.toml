@@ -45,12 +45,6 @@ name = "opsecmap"
 path = "src/main.rs"
 required-features = ["cli"]
 
-# Runs the `opsecmap` binary, so it needs the CLI too.
-[[test]]
-name = "cli"
-path = "tests/cli.rs"
-required-features = ["cli"]
-
 [dev-dependencies]
 proptest = "1"
 

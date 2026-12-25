@@ -3,6 +3,10 @@
 //!
 //! Integration tests that run the `opsecmap` binary with arguments and stdin.
 
+// The binary exists only with the `cli` feature. (Not `required-features` in
+// Cargo.toml: the release archives leave `tests/` out, and a declared test
+// without its file is an error.)
+#![cfg(feature = "cli")]
 #![allow(clippy::expect_used)]
 
 use std::fs;
