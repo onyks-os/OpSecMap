@@ -69,6 +69,12 @@ keyboard: type only a name, and the app makes the ID, showing it in grey
 before you add; for a route, choosing what it reaches and what it needs is
 enough, and the name is made from them. Type an ID only to choose your own.
 
+A mistake is never final: **Edit** › **Undo** (Ctrl+Z) takes back the last
+change to the map, up to the last 100, and **Redo** (Ctrl+Y or
+Ctrl+Shift+Z) does it again. Adding a template is one change, whatever it
+added. The roles of the scenario are not changes to the map: undo leaves
+them as they are.
+
 The **File** menu has **Save encrypted…**, which asks where to save and then
 for a password twice, and **Export as plain JSON…**, which writes the same map
 as readable text, not encrypted. Files open in the command line, and the other

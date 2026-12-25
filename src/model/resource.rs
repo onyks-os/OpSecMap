@@ -44,7 +44,7 @@ impl ResourceId {
 }
 
 /// A resource that can participate in access or recovery routes.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Resource {
     /// Human-readable name; it is not used as a reference key.
     label: String,
