@@ -9,8 +9,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 [plain-text format](map-format.md), and `open` reads both. The library functions
 are `encrypt`, `decrypt` and `is_encrypted`. The reasons for this design are in
 [ADR 0002](decisions/0002-encrypt-map-files-with-argon2id-and-xchacha20-poly1305.md).
-The implementation has not been independently reviewed: until the first
-release, prefer fictional maps.
+The implementation has not been independently reviewed: until it
+is, prefer fictional maps.
 
 ## Layout, version 1
 
