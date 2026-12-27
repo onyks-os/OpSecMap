@@ -507,14 +507,17 @@ fn a_closed_output_pipe_stops_the_program_without_a_panic() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("binary must start");
-    // Closed before any command is sent, so the first line printed must fail.
     drop(child.stdout.take());
-    child
+    // Far more output than a pipe holds. A process that another test is starting
+    // can keep a copy of the closed end for a moment: a short output would fit
+    // in the pipe and succeed, a long one waits and then fails.
+    let input = "help\n".repeat(2000);
+    // The program may exit before it has read everything.
+    let _ = child
         .stdin
         .take()
         .expect("stdin is piped")
-        .write_all(b"help\n")
-        .expect("stdin must accept input");
+        .write_all(input.as_bytes());
 
     let output = child.wait_with_output().expect("binary must finish");
 
