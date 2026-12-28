@@ -169,6 +169,10 @@ ordering. Shared prerequisites also represent common-cause dependencies: copies
 stored on the same device are not independent merely because they have separate
 labels.
 
+A `Group` names resources that one event takes together, such as what is in one
+bag. It never opens or closes a route: it is a loss to ask about. A removed
+resource leaves its groups, and an empty group goes with it.
+
 ## 5. Evaluation semantics
 
 Let:
@@ -206,10 +210,14 @@ outside the initial contract.
 
 ### Weak points
 
-Two questions are answered from the same rule, before anything is lost:
+These questions are answered from the same rule, before anything is lost:
 
 - `lost_with` and `losses` compare the accessible set of a scenario with the one
-  where one more resource is excluded.
+  where one more resource is excluded; `group_losses` excludes a whole group.
+- `recovery_plan` follows the evidence of the evaluation after a loss, in the
+  order it was found, so each step only needs what is at hand or was opened
+  before. It covers the resources that lose a way in, and names the other routes
+  that do not depend on the resource they open.
 - `circular_routes` finds the routes whose prerequisites are accessible with
   their target at hand and not without it, taking every resource that no route
   reaches as available. It is about the map, not a scenario, and as good as the
@@ -328,8 +336,8 @@ accuracy of user-supplied recovery procedures.
 | Browser deployment | Not planned: a browser profile is shared with every website (ADR 0003) |
 | Data restoration | Separate future analysis of backup contents, freshness and restore requirements |
 | Compromise | Separate future analysis of attacker capabilities and confidentiality consequences |
-| Common-cause failures | Shared prerequisites and multi-resource exclusions initially; explicit failure groups deferred |
-| Persistence | Plaintext and encrypted version 1 implemented; migrations pending |
+| Common-cause failures | Shared prerequisites, multi-resource exclusions and explicit groups implemented |
+| Persistence | Plaintext versions 1 and 2 and encrypted version 1 implemented; every older version stays readable |
 | Resource representation | Stable identifier implemented; descriptive role vocabulary remains open |
 
 A graphical interface must provide keyboard operation and a textual alternative,

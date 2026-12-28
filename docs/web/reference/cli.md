@@ -43,9 +43,11 @@ ignored. A label is the rest of the line.
 | `resource <id> <label...>` | `resource phone Test phone` | Add a resource. |
 | `route <id> <target> <prereq,...> <label...>` | `route email-login email password-store,phone Email login` | Add a route. All prerequisites are required together; several routes to one target are alternatives. |
 | `coverage <id> <unknown\|incomplete\|complete>` | `coverage email complete` | State how completely the routes to a resource are documented. New resources start as `unknown`. |
+| `group <resource,...> <name...>` | `group phone,id-document Test bag` | Note what is kept together, which one theft or fire takes at once. The desktop app says what else goes with it. |
 | `evaluate <initial,...\|-> <excluded,...\|->` | `evaluate recovery-sheet phone` | Evaluate a scenario and print the report. |
 | `remove resource <id>` | `remove resource phone` | Remove a resource. Refused while any route uses it as target or prerequisite. |
 | `remove route <id>` | `remove route email-login` | Remove a route. |
+| `remove group <name...>` | `remove group Test bag` | Remove a group. What is in it stays. |
 | `list` | `list` | Print the map as commands. Running that output again rebuilds the same map. |
 | `save <path>` | `save maps/test.opsecmap` | Ask for a new password twice, encrypt the map, write it to the file, replacing any file already there, and print `saved 4 resources and 2 routes to maps/test.opsecmap (encrypted)`. |
 | `export <path>` | `export maps/test.json` | Write the map as plain JSON, replacing any file already there, and print `exported 4 resources and 2 routes to maps/test.json (plain text, NOT ENCRYPTED)`. |
@@ -62,7 +64,9 @@ IDs cannot contain a comma or be `-`, because the list syntax reserves them.
 The path given to `save`, `export` and `open` is the rest of the line exactly as typed,
 apart from spaces at its start and end: `save my map.json` writes `my map.json`,
 and two spaces in a row stay two spaces. A relative path starts from the
-directory the program runs in. The formats are specified in
+directory the program runs in. A file saved by the
+desktop app also holds a scenario: the CLI keeps it when it writes the map again,
+and `evaluate` takes its own. The formats are specified in
 [encrypted-format.md](https://github.com/onyks-os/OpSecMap/blob/main/docs/encrypted-format.md)
 and
 [map-format.md](https://github.com/onyks-os/OpSecMap/blob/main/docs/map-format.md).

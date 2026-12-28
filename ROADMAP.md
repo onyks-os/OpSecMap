@@ -22,6 +22,9 @@ release-date commitment; proposed work beyond these milestones is tracked in
   with every rule of the map applied while reading and a size limit.
 - Password-encrypted map files (Argon2id and XChaCha20-Poly1305): `save`
   encrypts, `export` writes plain JSON, `open` reads both.
+- Weak points before a loss: what else each loss would cost, also for things
+  kept together, and recovery routes that go in a circle.
+- Recovery plans: the steps back in after a loss, in order.
 - Automated checks for the implemented domain invariants.
 
 ## Desktop app
@@ -30,6 +33,7 @@ release-date commitment; proposed work beyond these milestones is tracked in
   a role, drag to connect, right-click for the rest, templates to start from.
 - Scenarios evaluated as you change them, with each status in color, icon and
   text.
+- An emergency sheet to print, with the steps to take after each loss.
 - Encrypted save and open, plain JSON and SVG export, undo and redo, search,
   and keyboard shortcuts.
 - Memory hygiene: passwords and decrypted maps cleared, freed memory cleared,
@@ -39,7 +43,6 @@ release-date commitment; proposed work beyond these milestones is tracked in
 
 | Item | Description |
 | :--- | :---------- |
-| 0.2: a sharper graph | Text and lines drawn at the real screen size at every zoom, instead of scaled after drawing, so the graph stays crisp; fewer cut labels. Done in egui-rflow. |
 | Independent review | A review of the encrypted format and its implementation, before real maps are recommended. |
 | More platforms | Windows and macOS builds of the desktop app. |
 

@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you lost one more thing**, in the app's result: for each thing you have,
   what you would lose with it. The tooltip of any resource says it too. In the
   library: `losses` and `lost_with`.
+- **Export emergency sheet…**, in the app: a page to print that says, for each
+  thing you have, what to do if you lose it, step by step, with the other ways
+  to try and what has no way back. In the library: `recovery_plan`.
+- **Kept together**, in the app: name what one theft or fire would take at once,
+  such as the phone and the ID in one bag. The result says what else goes with
+  it, and one click loses all of it. In the CLI: `group` and `remove group`. In
+  the library: `Group` and `group_losses`.
+- The scenario is saved with the map and comes back when you open it.
+- Closing the window with unsaved changes asks first, and can save them.
 - The graph shows which routes the scenario closes, with a dashed outline and a
   faint arrow; the tooltip says what is missing.
 - The app's side panel can be reduced to a strip, with its button, Ctrl+B or by
@@ -34,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The graph's text is sharp at every zoom, and shows more: a route's name has
   two rows instead of 18 letters, and names are cut only where the box ends.
   The exported SVG picture follows.
+- The file format has a version 2, for maps with groups or a scenario. Version 1
+  files still open, and a map without either is still written as version 1.
+  OpSecMap 0.1.0 cannot open version 2 files.
 - Arrows go around the boxes in their way instead of behind them. In the
   library, `Edge` has a new field `via`, with the places kept for it.
 - The app's side panel starts with the scenario and the result, shows names

@@ -73,7 +73,7 @@ enough, and the name is made from them. Type an ID only to choose your own.
 A mistake is never final: **Edit** › **Undo** (Ctrl+Z) takes back the last
 change to the map, up to the last 100, and **Redo** (Ctrl+Y or
 Ctrl+Shift+Z) does it again. Adding a template is one change, whatever it
-added. The roles of the scenario are not changes to the map: undo leaves
+added. The roles of the scenario are saved with the map, but undo leaves
 them as they are.
 
 The **File** menu has **Save encrypted…**, which asks where to save and then
@@ -81,8 +81,9 @@ for a password twice, and **Export as plain JSON…**, which writes the same map
 as readable text, not encrypted. Files open in the command line, and the other
 way round. **Export picture as SVG…** writes the graph as a picture, to print
 or put in a document; SVG opens in any web browser. Like the JSON export, it
-is not encrypted, and the app says so before writing it. If the map has unsaved changes, opening
-another one or starting a new one asks first.
+is not encrypted, and the app says so before writing it. A saved
+file also holds the scenario, so a map opens as you left it. If anything is not
+saved, opening another map, starting a new one or closing the window asks first.
 
 ### Routes that go in a circle
 
@@ -92,6 +93,25 @@ so the app looks for these routes in every map. It marks them with ⚠ in the
 graph and explains them in the **Result**. To fix one, add an independent way
 in, such as a printed backup code. The warning only knows the routes in the
 map: it goes away if you add another way into the recovery email.
+
+### Things that go together
+
+A theft rarely takes one thing. Under **Kept together**, at the end of the left
+panel, name a bag or a drawer and tick what is in it. **If you lost one more
+thing** then says what else goes with all of it, which can be far more than each
+thing alone. **Lose it all**, in the **Scenario**, marks all of it as lost.
+
+### Print an emergency sheet
+
+When you lose the phone or the computer, this app may be out of reach too.
+Mark in the scenario what you have, then choose **File** › **Export emergency
+sheet…**, open the file in a browser and print it. For each thing you have, and
+for each group, it lists the steps to get back in, in order, the other ways to
+try, and what has no way back in.
+
+The file is not encrypted and names every way into your accounts. Delete it once
+it is printed, and keep the paper away from the things it is about: a sheet in
+the stolen bag helps the wrong person. Print a new one when the map changes.
 
 ## Use it from the keyboard
 
@@ -126,8 +146,8 @@ before, and Escape closes the box.
 
 While you type in a text field, the keys act on the text instead: there
 Ctrl+Z undoes typing, and F is a letter. The menus show the same keys next
-to their items. The **Scenario**, **Result**, **Resources** and **Routes**
-sections hold the same information as text, and add or remove anything the
+to their items. The **Scenario**, **Result**, **Resources**, **Routes**
+and **Kept together** sections hold the same information as text, and add or remove anything the
 graph can.
 
 ## Tell us what you found

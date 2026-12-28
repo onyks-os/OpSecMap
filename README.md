@@ -24,6 +24,8 @@ Map how your accounts depend on each other, and see what you can still reach aft
 - **Map your accounts and devices** as resources, and the ways into each one as routes. A route can need several things at once (password manager **and** phone); several routes to the same account are alternatives.
 - **Ask "what if"**: mark what you still have and what you lost, and every resource turns green, red or yellow. A blocked route lists exactly what it is missing.
 - **Find the weak points** while everything still works: what you would lose together with each thing you have, and recovery routes that go in a circle, such as a recovery email that depends on the account it should recover.
+- **Plan for a stolen bag**: note what is kept together, and see what one theft or fire would really cost.
+- **Print an emergency sheet**: for each thing you could lose, the steps to get back in, readable when the computer is what you lost.
 - **Start in minutes** from templates for common accounts and devices (email, bank, phone, password manager…), then rename and adjust.
 - **Keep it private**: maps are saved encrypted with a password (Argon2id + XChaCha20-Poly1305). Nothing leaves your computer.
 
