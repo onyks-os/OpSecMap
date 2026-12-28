@@ -88,14 +88,14 @@ fn run_line(session: &mut Session, line: &str) -> Result<Option<Vec<String>>, St
 /// The demo uses `export`, which writes plain text, so it never asks for a
 /// password; the map is fictional. The temporary file is removed before the
 /// scenarios run, whether or not the export and open succeeded.
-fn run_demo() -> ExitCode {
-    println!("OpSecMap v{VERSION} — fictional example map");
+fn run_demo(out: &mut impl Write) -> io::Result<ExitCode> {
+    writeln!(out, "OpSecMap v{VERSION} — fictional example map")?;
 
     let mut built = Session::default();
     for line in DEMO_MAP {
         if let Err(e) = run_line(&mut built, line) {
             eprintln!("error in demo map (\"{line}\"): {e}");
-            return ExitCode::FAILURE;
+            return Ok(ExitCode::FAILURE);
         }
     }
 
@@ -113,42 +113,45 @@ fn run_demo() -> ExitCode {
     match round_trip {
         Ok(lines) => {
             for line in lines {
-                println!("{line}");
+                writeln!(out, "{line}")?;
             }
         }
         Err(e) => {
             eprintln!("error exporting or reopening the demo map: {e}");
-            return ExitCode::FAILURE;
+            return Ok(ExitCode::FAILURE);
         }
     }
 
     for (title, line) in DEMO_SCENARIOS {
-        println!();
-        println!("Scenario: {title}");
+        writeln!(out)?;
+        writeln!(out, "Scenario: {title}")?;
         match run_line(&mut session, line) {
             Ok(output) => {
                 for output_line in output.unwrap_or_default() {
-                    println!("{output_line}");
+                    writeln!(out, "{output_line}")?;
                 }
             }
             Err(e) => {
                 eprintln!("error in demo scenario \"{title}\": {e}");
-                return ExitCode::FAILURE;
+                return Ok(ExitCode::FAILURE);
             }
         }
     }
-    ExitCode::SUCCESS
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Reads commands from standard input until `quit` or the end of input.
 ///
 /// A failed command is reported on stderr with its line number and the next
 /// line is read. The exit code is a failure if any command failed.
-fn run_session() -> ExitCode {
+fn run_session(out: &mut impl Write) -> io::Result<ExitCode> {
     let stdin = io::stdin();
     let interactive = stdin.is_terminal();
     if interactive {
-        println!("OpSecMap v{VERSION}. Type \"help\" for the list of commands, \"quit\" to exit.");
+        writeln!(
+            out,
+            "OpSecMap v{VERSION}. Type \"help\" for the list of commands, \"quit\" to exit."
+        )?;
     }
 
     let mut session = Session::default();
@@ -158,9 +161,8 @@ fn run_session() -> ExitCode {
     let mut failures = 0_usize;
     loop {
         if interactive {
-            print!("> ");
-            // A failed flush only delays the prompt; reading still works.
-            let _ = io::stdout().flush();
+            write!(out, "> ")?;
+            out.flush()?;
         }
         line.clear();
         match input.read_line(&mut line) {
@@ -168,7 +170,7 @@ fn run_session() -> ExitCode {
             Ok(_) => {}
             Err(e) => {
                 eprintln!("error: cannot read input: {e}");
-                return ExitCode::FAILURE;
+                return Ok(ExitCode::FAILURE);
             }
         }
         line_number += 1;
@@ -176,7 +178,7 @@ fn run_session() -> ExitCode {
         match run_line(&mut session, &line) {
             Ok(Some(output)) => {
                 for output_line in output {
-                    println!("{output_line}");
+                    writeln!(out, "{output_line}")?;
                 }
             }
             Ok(None) => break,
@@ -187,35 +189,51 @@ fn run_session() -> ExitCode {
         }
     }
 
-    if failures == 0 {
+    Ok(if failures == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
+    })
 }
 
-fn main() -> ExitCode {
-    forbid_core_dumps();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        [] => run_session(),
-        ["--demo"] => run_demo(),
+/// Runs what the arguments ask for, printing to `out`.
+///
+/// # Errors
+///
+/// The error of the first write to `out` that fails; nothing runs after it.
+fn run(args: &[&str], out: &mut impl Write) -> io::Result<ExitCode> {
+    let code = match args {
+        [] => run_session(out)?,
+        ["--demo"] => run_demo(out)?,
         ["--version" | "-V"] => {
-            println!("opsecmap {VERSION}");
+            writeln!(out, "opsecmap {VERSION}")?;
             ExitCode::SUCCESS
         }
         ["--help" | "-h"] => {
-            println!("{USAGE}");
+            writeln!(out, "{USAGE}")?;
             ExitCode::SUCCESS
         }
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
+        }
+    };
+    out.flush()?;
+    Ok(code)
+}
+
+fn main() -> ExitCode {
+    forbid_core_dumps();
+    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // `println!` would panic when the reader closes the pipe, as `head` does.
+    match run(&args, &mut io::stdout()) {
+        Ok(code) => code,
+        // Not a success: commands after the closed pipe did not run.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("error: cannot write output: {e}");
+            ExitCode::FAILURE
         }
     }
 }

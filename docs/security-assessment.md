@@ -62,7 +62,7 @@ the project's own review of it is in [crypto-review.md](crypto-review.md). The m
   `export`, and command files that users redirect into the CLI, are plain text.
   The program sets no special file permissions. The encryption has not been
   independently reviewed, and the documentation recommends fictional maps until
-  the first release. Its limits are in the threat model below.
+  it is. Its limits are in the threat model below.
 - **Result meaning.** The evaluator reasons only over the routes supplied to it.
   An undocumented or incorrect provider procedure can make a result misleading.
   A resource being accessible does not prove that its data can be restored, that

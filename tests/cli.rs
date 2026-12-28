@@ -496,3 +496,31 @@ fn the_cli_cannot_be_dumped_or_read_by_other_programs() {
         .expect("opsecmap exits at the end of its input");
     assert_eq!(owner, Some(0), "/proc entry owned by root once undumpable");
 }
+
+/// `opsecmap < commands.txt | head` closes the pipe while there is still output
+/// to print. Commands after that do not run, so the exit code is a failure.
+#[test]
+fn a_closed_output_pipe_stops_the_program_without_a_panic() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_opsecmap"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("binary must start");
+    drop(child.stdout.take());
+    // Far more output than a pipe holds. A process that another test is starting
+    // can keep a copy of the closed end for a moment: a short output would fit
+    // in the pipe and succeed, a long one waits and then fails.
+    let input = "help\n".repeat(2000);
+    // The program may exit before it has read everything.
+    let _ = child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(input.as_bytes());
+
+    let output = child.wait_with_output().expect("binary must finish");
+
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(1));
+}

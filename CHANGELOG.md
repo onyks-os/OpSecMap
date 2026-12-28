@@ -227,6 +227,15 @@ tagged or published release yet.
 
 ### Fixed
 
+- The CLI no longer panics when the program reading its output closes the pipe,
+  as in `opsecmap --demo | head`. It stops quietly with exit code `1`, because
+  the commands left did not run.
+- The published crate holds only the source, README, changelog, security policy
+  and license. It also carried packaging files, scripts, and integration tests
+  that could not compile without their fixtures.
+- The documentation says everywhere that fictional maps are recommended until
+  the encryption is independently reviewed; some pages said until the first
+  release.
 - The packaging, crates.io and rebuild workflows would have waited 45 minutes and
   failed at the first release: `scripts/release-wait.sh` never recognised a
   release with more than one asset.
@@ -244,6 +253,9 @@ tagged or published release yet.
   directly. Dependency review rejected an invalid license identifier.
 - The DCO check failed on every Dependabot pull request; bot commits are now
   exempt from sign-off.
+- The egui app's D-Bus library `zbus` is updated to 5.19.1, past
+  `RUSTSEC-2026-0724`: one message with an unknown header field could cut the
+  app off from D-Bus. `rustix` is updated to 1.1.7 in both lockfiles.
 - The test-only dependency `rustix` is updated to 1.1.6, past the unsound
   `RUSTSEC-2026-0486`.
 - The Flatpak package's sandbox check failed in CI, which cannot run

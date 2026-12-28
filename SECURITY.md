@@ -49,7 +49,7 @@ memory after its dialog closes, or a file opened or written outside the one
 chosen in the file dialog.
 
 Encryption at rest is implemented but has not been independently reviewed.
-Until the first release, the project recommends fictional maps. The known limits
+Until it is, the project recommends fictional maps. The known limits
 of encryption, such as a compromised computer or a lost password, are listed in
 the [encrypted format](docs/encrypted-format.md#limits).
 

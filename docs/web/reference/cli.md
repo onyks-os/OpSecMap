@@ -5,7 +5,7 @@ memory. It works interactively or with a file of commands. `save` writes the map
 to a password-encrypted file, `export` writes it as plain JSON, and `open` reads
 either back. **Command files and exported files are plain text:** keep passwords
 and recovery codes out of them. The encryption has not been independently
-reviewed; until the first release, prefer fictional maps.
+reviewed; until it is, prefer fictional maps.
 
 ---
 
@@ -146,5 +146,5 @@ unchanged. Reading continues with the next line.
 | Code | Meaning |
 | :--- | :------ |
 | `0`  | Every command succeeded, or a flag completed. |
-| `1`  | At least one command failed, input could not be read, or the demo failed. |
+| `1`  | At least one command failed, input could not be read, output could not be written (for example, a closed pipe), or the demo failed. |
 | `2`  | Unknown argument. |
