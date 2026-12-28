@@ -63,6 +63,8 @@ Login needs **both** the password manager and the phone; recovery is an alternat
 
 ## Documentation
 
+Read the guides at [onyks-os.github.io/opsecmap](https://onyks-os.github.io/opsecmap/), or here:
+
 | | |
 | :--- | :--- |
 | [Try the desktop app](docs/web/how-to/try-the-desktop-app.md) | Install, first map in five minutes, keyboard |

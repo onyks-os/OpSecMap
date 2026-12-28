@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The documentation is online at <https://onyks-os.github.io/opsecmap/>, and
+  each release updates it.
+
 ### Fixed
 
 - The automatic check of a published release failed on a correct release: given a

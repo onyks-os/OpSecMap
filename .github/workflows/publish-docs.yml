@@ -1,0 +1,119 @@
+name: Publish documentation
+
+# Publishes the documentation at https://onyks-os.github.io/opsecmap/. The site
+# lives in onyks-os.github.io, a separate repository of built output where each
+# project owns one folder; this replaces the folder `opsecmap`.
+#
+# - a v* tag: once release.yml has published the release, so the site shows a
+#   version that exists. Never for a pre-release;
+# - on demand, from the branch or tag it is started on.
+#
+# Needs the DOCS_SITE_TOKEN secret: a fine-grained token with write access to
+# the contents of onyks-os/onyks-os.github.io only.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two different projects can still publish at once: the last step handles that.
+concurrency:
+  group: publish-docs
+  cancel-in-progress: false
+
+jobs:
+  # The toolchain runs here, without the token; only the built pages go on to
+  # the job that pushes.
+  build:
+    name: Build the site
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # scripts/release-wait.sh stops early if the Release run failed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          # No cache: another workflow could have written what this one publishes.
+
+      - name: Install documentation toolchain
+        run: pip install -r docs/requirements.txt
+
+      - name: Build (strict)
+        run: mkdocs build --strict --site-dir "${RUNNER_TEMP}/site"
+
+      - name: Wait for the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-wait.sh "$GITHUB_REF_NAME"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to onyks-os.github.io/opsecmap
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+
+      # The last step pushes with this token. This job uploads no artifact, so
+      # the token cannot leak through one.
+      - name: Check out the site's repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: onyks-os/onyks-os.github.io
+          path: site-repo
+          token: ${{ secrets.DOCS_SITE_TOKEN }}
+
+      # Third-party tools built these pages: a .git among them would be read by
+      # the git commands below, which hold the token.
+      - name: Refuse anything but pages
+        run: |
+          odd="$(find "${RUNNER_TEMP}/site" \( -name '.git*' -o ! -type f ! -type d \) -print)"
+          if [ -n "$odd" ]; then
+            echo "::error::Not a page of the site: ${odd}"
+            exit 1
+          fi
+
+      # --delete, so a page removed here also disappears from the site.
+      - name: Replace the published pages
+        run: rsync -a --delete "${RUNNER_TEMP}/site/" site-repo/opsecmap/
+
+      - name: Commit and push
+        working-directory: site-repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A opsecmap
+          if git diff --cached --quiet; then
+            echo "The published documentation already matches ${GITHUB_REF_NAME}."
+            exit 0
+          fi
+          git commit -m "docs(opsecmap): publish ${GITHUB_REF_NAME}" \
+            -m "Built from ${GITHUB_REPOSITORY}@${GITHUB_SHA} by run ${GITHUB_RUN_ID}."
+          # Each project owns its own folder, so rebasing never conflicts.
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not push the documentation after three attempts."
+          exit 1

@@ -1,5 +1,6 @@
 site_name: OpSecMap
-site_description: "An in-memory Rust model and scenario evaluator for account access dependencies."
+site_description: "Map how your accounts depend on each other, and see what you can still reach after a loss."
+site_url: https://onyks-os.github.io/opsecmap/
 site_author: onyks
 site_dir: site
 docs_dir: docs/web
