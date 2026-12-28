@@ -40,6 +40,7 @@ done
 
 echo "==> Downloading the assets of $repo $tag into $dir"
 mkdir -p "$dir"
+dir="$(cd "$dir" && pwd)"   # the hooks get it after the cd below
 gh release download "$tag" -R "$repo" -D "$dir" --clobber
 cd "$dir"
 
