@@ -1,7 +1,7 @@
 # Support
 
-OpSecMap is in early development and has no published release or version support
-window. The `0.1.0` number in `Cargo.toml` is the current source version.
+OpSecMap is in early development. Only the latest
+[release](https://github.com/onyks-os/OpSecMap/releases) receives fixes.
 
 For bugs, questions, and feature proposals, open a
 [GitHub issue](https://github.com/onyks-os/OpSecMap/issues). Include the commit

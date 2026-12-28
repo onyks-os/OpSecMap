@@ -1,9 +1,5 @@
 # Publishing to crates.io
 
-No OpSecMap crate has been published through this repository yet. The workflow
-below is preparation for a future first release and has not been validated by a
-published artifact.
-
 [`publish-crates.yml`](../.github/workflows/publish-crates.yml) runs on every `v*` tag that is not a
 pre-release. `cargo publish` cannot upload a prebuilt `.crate`: it packages the tree again. So the
 workflow first downloads the `.crate` from the GitHub Release, verifies its Sigstore signature,

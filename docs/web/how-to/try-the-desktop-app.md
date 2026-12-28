@@ -12,13 +12,11 @@ memory.
 
 ## Install it on Linux
 
-Each change to the app on `main` builds a Flatpak bundle:
-
-1. Open a recent successful run of the
-   [Package (Flatpak, egui app) workflow](https://github.com/onyks-os/OpSecMap/actions/workflows/package-flatpak-app.yml).
-2. Download the `opsecmap-app-flatpak` artifact, a ZIP file, and extract it.
-3. Install the bundle; Flatpak fetches the Freedesktop runtime from Flathub if
-   it is missing:
+1. Download `opsecmap-app-0.1.0.flatpak` from the
+   [latest release](https://github.com/onyks-os/OpSecMap/releases/latest).
+2. Optional: [check its signature](https://github.com/onyks-os/OpSecMap/blob/main/docs/verification.md).
+3. Install it; Flatpak fetches the Freedesktop runtime from Flathub if it is
+   missing:
 
     ```sh
     flatpak install --user ./opsecmap-app-0.1.0.flatpak

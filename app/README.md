@@ -49,7 +49,7 @@ not keep memory out of swap: see the guide on hardening the computer.
 
 ## Install it
 
-Testers can install the Flatpak that CI builds: see the guide
+Each release has a Flatpak for Linux: see the guide
 [Try the desktop app](../docs/web/how-to/try-the-desktop-app.md). It is built
 from [`packaging/flatpak-app/`](../packaging/flatpak-app/) with
 `make package-flatpak-app`, and runs with no access to your files except the

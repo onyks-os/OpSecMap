@@ -43,8 +43,7 @@ The evaluator cannot verify a provider's real recovery rules, and its
 availability result is not a confidentiality or data-integrity assessment. See
 the [security assessment](docs/security-assessment.md) for the current boundaries.
 
-The [desktop app](app/README.md) is for fictional maps and is not yet
-released. Also worth reporting there: a password or a decrypted map left in
+The [desktop app](app/README.md) is for fictional maps too. Also worth reporting there: a password or a decrypted map left in
 memory after its dialog closes, or a file opened or written outside the one
 chosen in the file dialog.
 
@@ -53,4 +52,5 @@ Until it is, the project recommends fictional maps. The known limits
 of encryption, such as a compromised computer or a lost password, are listed in
 the [encrypted format](docs/encrypted-format.md#limits).
 
-There are no published release artifacts to verify or install yet.
+Release files are signed; [verification.md](docs/verification.md) explains how to
+check them. Only the latest release receives fixes.

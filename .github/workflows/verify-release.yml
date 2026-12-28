@@ -17,6 +17,7 @@ name: Verify release
 on:
   workflow_run:
     workflows: ["Release", "Package (deb)", "Package (rpm)", "Package (Arch)", "Package (Flatpak)",
+                "Package (Flatpak, egui app)",
                 "Publish (crates.io)"]
     types: [completed]
   schedule:

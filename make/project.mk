@@ -2,7 +2,7 @@
 # project.mk — targets that exist only in this project.
 # ---------------------------------------------------------------------------
 
-.PHONY: package-flatpak-app flatpak-app-sources
+.PHONY: package-flatpak-app flatpak-app-sources sbom-flatpak-app check-app-version
 
 # The egui desktop app (app/), packaged as its own Flatpak. It reuses the CLI's
 # pinned flatpak-cargo-generator (make/features/pkg-flatpak-rust.mk), run on
@@ -39,3 +39,17 @@ packaging/flatpak-app/cargo-sources.json: app/Cargo.lock
 	@test -x $(FLATPAK_VENV)/bin/python || { python3 -m venv $(FLATPAK_VENV) \
 		&& $(FLATPAK_VENV)/bin/python -m pip install --quiet --disable-pip-version-check "aiohttp==3.14.3" "tomlkit==0.15.1"; }
 	@$(FLATPAK_VENV)/bin/python .cache/flatpak-cargo-generator.py app/Cargo.lock -o $@
+
+# The app has its own lock file, so its SBOM lists the app's crates, not the CLI's.
+sbom-flatpak-app: ## SBOM of the app's Flatpak in dist/
+	@$(MAKE) --no-print-directory sbom-files FILES="$(DIST_DIR)/$(PROJECT_DIST)-app-$(VERSION).flatpak" \
+		SBOM_ARGS="--cargo --cargo-dir app --name $(PROJECT_DIST)-app"
+
+# The app is released with the CLI, under the same version.
+check-app-version:
+	@grep -qx 'version = "$(VERSION)"' app/Cargo.toml \
+		|| { echo "!!! app/Cargo.toml does not have version $(VERSION)."; exit 1; }
+	@grep -q '<release version="$(VERSION)"' packaging/flatpak-app/$(FLATPAK_APP_APP_ID).metainfo.xml \
+		|| { echo "!!! The app's metainfo has no release $(VERSION)."; exit 1; }
+
+release-check: check-app-version

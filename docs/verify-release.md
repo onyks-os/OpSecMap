@@ -1,12 +1,15 @@
-# Verifying future releases
+# Verifying a whole release
 
-No OpSecMap GitHub release or tag is published yet. The
-[`verify-release.yml`](../.github/workflows/verify-release.yml) workflow and
-[`scripts/verify-release.sh`](../scripts/verify-release.sh) are prepared for a
-future release. They are intended to check artifact signatures, workflow
-identities, checksums, and registry copies after publication.
+[`scripts/verify-release.sh`](../scripts/verify-release.sh) checks everything a
+release published, as a user would download it: every file against its Sigstore
+signature and this repository's workflow at that tag, `SHA256SUMS`, and that
+crates.io serves the signed crate. It needs `gh`, logged in, and
+`pip install sigstore`.
 
-There is no current tag or asset on which to run those checks. For the source
-checkout available today, use the commands in [verification.md](verification.md).
-When the first release exists, this page will record a tested command with its
-actual tag and assets.
+```sh
+scripts/verify-release.sh v0.1.0
+```
+
+The [`verify-release.yml`](../.github/workflows/verify-release.yml) workflow
+runs it after every release and once a week. To check a single file, see
+[verification.md](verification.md).

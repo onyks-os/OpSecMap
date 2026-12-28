@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Write a CycloneDX SBOM next to each release artifact, read from the artifact itself.
 
-    scripts/sbom.py [--version V] [--cargo] dist/<artifact>...
+    scripts/sbom.py [--version V] [--name N] [--cargo] [--cargo-dir DIR] dist/<artifact>...
 
 For every artifact given, writes <artifact>.cdx.json declaring:
 
@@ -254,12 +254,16 @@ def describe(path: Path) -> tuple[str, str | None, str | None, list[Component]]:
 # ---------------------------------------------------------------------------
 
 
-def cargo_components() -> list[Component]:
-    """Normal-dependency closure of the root package, for the host platform."""
+def cargo_components(directory: Path) -> list[Component]:
+    """Normal-dependency closure of the package in `directory`, for the host platform."""
     host = next(
         line.split(": ", 1)[1] for line in run("rustc", "-vV").splitlines() if line.startswith("host: ")
     )
-    meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host))
+    manifest = str(directory / "Cargo.toml")
+    meta = json.loads(
+        run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host,
+            "--manifest-path", manifest)
+    )
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     root = meta["resolve"]["root"]
@@ -267,7 +271,7 @@ def cargo_components() -> list[Component]:
         raise SystemExit("--cargo needs a single-package Cargo.toml (no workspace root package found)")
 
     checksums: dict[tuple[str, str], str] = {}
-    lock = Path("Cargo.lock")
+    lock = directory / "Cargo.lock"
     if lock.is_file():
         import tomllib
 
@@ -312,14 +316,14 @@ def cargo_components() -> list[Component]:
 # ---------------------------------------------------------------------------
 
 
-def sbom_for(path: Path, version: str | None, contained: list[Component]) -> dict[str, Any]:
+def sbom_for(path: Path, name: str, version: str | None, contained: list[Component]) -> dict[str, Any]:
     kind, declared_version, purl, requires = describe(path)
     digest = sha256(path)
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH") or time.time())
     subject: Component = {
         "type": "library" if kind in {"wheel", "sdist", "npm", "crate"} else "application",
         "bom-ref": "artifact",
-        "name": NAME,
+        "name": name,
         "version": declared_version or version or "unknown",
         "hashes": [{"alg": "SHA-256", "content": digest}],
         "licenses": [{"expression": LICENSE}],
@@ -353,15 +357,17 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--version", help="version for artifacts that do not declare one (a bare binary)")
     parser.add_argument("--cargo", action="store_true", help="list the crates compiled into binary artifacts")
+    parser.add_argument("--cargo-dir", type=Path, default=Path("."), help="folder of the Cargo.toml they are built from")
+    parser.add_argument("--name", default=NAME, help="name of the described program")
     parser.add_argument("artifacts", nargs="+", type=Path)
     args = parser.parse_args(argv)
 
-    contained = cargo_components() if args.cargo else []
+    contained = cargo_components(args.cargo_dir) if args.cargo else []
     for path in args.artifacts:
         if not path.is_file():
             raise SystemExit(f"not a file: {path}")
         out = path.with_name(path.name + ".cdx.json")
-        document = sbom_for(path, args.version, contained)
+        document = sbom_for(path, args.name, args.version, contained)
         out.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote {out} ({len(document['components'])} components)")
     return 0

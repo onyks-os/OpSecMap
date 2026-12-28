@@ -34,14 +34,13 @@ It describes the routes you wrote down. It does not contact providers or check t
 
 ## Try it
 
-**Desktop app (Linux):** download the Flatpak from the latest [app build](https://github.com/onyks-os/OpSecMap/actions/workflows/package-flatpak-app.yml) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
+**Desktop app (Linux):** download `opsecmap-app-0.1.0.flatpak` from the [latest release](https://github.com/onyks-os/OpSecMap/releases/latest) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
 
-**Command line**, with Rust 1.88 or later:
+**Command line**: a `.deb`, `.rpm`, Arch package or Flatpak from the same release, or with Rust 1.88 or later:
 
 ```sh
-git clone https://github.com/onyks-os/OpSecMap.git
-cd OpSecMap
-cargo run -- --demo
+cargo install opsecmap
+opsecmap --demo
 ```
 
 ```text

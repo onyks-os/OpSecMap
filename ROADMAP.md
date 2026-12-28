@@ -39,7 +39,6 @@ release-date commitment; proposed work beyond these milestones is tracked in
 
 | Item | Description |
 | :--- | :---------- |
-| Release 0.1.0 | Signed packages for Linux (Flatpak, deb, rpm, Arch) and the crate, built reproducibly. |
 | 0.2: a sharper graph | Text and lines drawn at the real screen size at every zoom, instead of scaled after drawing, so the graph stays crisp; fewer cut labels. Done in egui-rflow. |
 | Independent review | A review of the encrypted format and its implementation, before real maps are recommended. |
 | More platforms | Windows and macOS builds of the desktop app. |

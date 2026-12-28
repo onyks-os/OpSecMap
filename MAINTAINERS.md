@@ -3,7 +3,7 @@
 OpSecMap is currently maintained by `onyks` ([@onyks-os](https://github.com/onyks-os)).
 The maintainer reviews changes to the Rust model, documentation, and repository
 workflows. This is a small project in early development; there is no separate
-release team or published package to maintain yet.
+release team.
 
 Contributors are welcome through [issues and pull requests](CONTRIBUTING.md).
 The repository's CI and DCO workflows describe automated checks for pull

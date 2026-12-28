@@ -10,13 +10,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-The crate's manifest is currently version `0.1.0`, but the repository has no
-tagged or published release yet.
-
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-28
+
+The first release: the `opsecmap` command and library, and a desktop app for
+Linux. The encryption has not been independently reviewed yet: use fictional
+maps.
 
 ### Added
 
+- The desktop app's Flatpak is part of releases, signed and with its own SBOM
+  like the other packages.
 - A package for an independent review of the encryption, in `docs/review/`:
   scope, design, a full test vector and the questions to answer. The security
   assessment now covers the desktop app and quantum computers.
@@ -227,6 +232,9 @@ tagged or published release yet.
 
 ### Fixed
 
+- The CLI's Flatpak could not reach any file, so `save` reported success and
+  the map was lost on exit. It can now use the folder `Documents/OpSecMap`, and
+  keeps what is saved elsewhere in the home folder in its own data folder.
 - The CLI no longer panics when the program reading its output closes the pipe,
   as in `opsecmap --demo | head`. It stops quietly with exit code `1`, because
   the commands left did not run.
@@ -261,3 +269,6 @@ tagged or published release yet.
 - The Flatpak package's sandbox check failed in CI, which cannot run
   `rofiles-fuse`.
 - The weekly release verification no longer fails while no release exists.
+
+[Unreleased]: https://github.com/onyks-os/OpSecMap/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/onyks-os/OpSecMap/releases/tag/v0.1.0

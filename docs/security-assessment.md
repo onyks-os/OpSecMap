@@ -74,9 +74,9 @@ The runtime dependencies are `serde` and `serde_json`, which read and write the
 map file format, and the crates added for encrypted map files: `argon2`,
 `chacha20poly1305`, `getrandom`, `rpassword` and `zeroize`. `proptest` is used
 only in tests. Dependency updates, advisories and
-licenses are checked as described in [SCA_POLICY.md](../SCA_POLICY.md). There is
-no published release artifact yet, so release signatures, reproducible-build
-checks and SBOMs cannot currently be used as evidence of this project's security.
+licenses are checked as described in [SCA_POLICY.md](../SCA_POLICY.md). Release
+files are signed and have SBOMs ([verification.md](verification.md)): that shows
+where a file was built and from what, not that the program is free of flaws.
 
 ## Threat model for encrypted map files
 

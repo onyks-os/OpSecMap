@@ -1,12 +1,8 @@
 # Software Bill of Materials
 
-There are no published OpSecMap release artifacts or SBOMs yet. The following is
-the intended format for a future release.
-
-Each release artifact is intended to have a CycloneDX SBOM beside it: `<artifact>.cdx.json`.
-The intended release workflow would include each SBOM in `SHA256SUMS` and sign it
-with Sigstore alongside its artifact. There are no current assets to check;
-[verification.md](verification.md) describes how to inspect the source today.
+Each release artifact has a CycloneDX SBOM beside it: `<artifact>.cdx.json`,
+signed with Sigstore like the artifact. [verification.md](verification.md)
+explains how to check the signatures.
 
 ## One SBOM per artifact, read from the artifact
 

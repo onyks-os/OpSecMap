@@ -59,8 +59,8 @@ This site follows the [Diátaxis](https://diataxis.fr/) framework:
 
 ## Project Status
 
-Manifest version: **v0.1.0**; no GitHub release is published yet. The [roadmap](https://github.com/onyks-os/OpSecMap/blob/main/ROADMAP.md)
-tracks what remains before personal maps can be evaluated through the CLI.
+The latest version is on the [releases page](https://github.com/onyks-os/OpSecMap/releases/latest). The [roadmap](https://github.com/onyks-os/OpSecMap/blob/main/ROADMAP.md)
+tracks what remains before OpSecMap is recommended for real maps.
 
 Security policy and vulnerability reporting:
 [SECURITY.md](https://github.com/onyks-os/OpSecMap/blob/main/SECURITY.md).

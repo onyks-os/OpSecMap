@@ -1,9 +1,7 @@
 # Distribution Packages
 
-OpSecMap has no published distribution packages yet. This repository contains
-packaging files and workflows for future releases. The table below describes
-their intended formats and workflow identities; it is not an installation guide
-or evidence that a package has passed installation tests.
+Each release has these packages, built, tested and signed by a workflow of their
+own. [verification.md](verification.md) explains how to check a download.
 
 | Workflow | Builds | Installed and run in | Signing identity |
 | :-- | :-- | :-- | :-- |
@@ -11,18 +9,22 @@ or evidence that a package has passed installation tests.
 | `package-rpm.yml` | `.rpm` | Fedora 44 | `.github/workflows/package-rpm.yml@refs/tags/<tag>` |
 | `package-arch.yml` | `.pkg.tar.zst` | Arch Linux | `.github/workflows/package-arch.yml@refs/tags/<tag>` |
 | `package-flatpak.yml` | `.flatpak` | its own sandbox | `.github/workflows/package-flatpak.yml@refs/tags/<tag>` |
+| `package-flatpak-app.yml` | `-app-<version>.flatpak`, the desktop app | not run: a window needs a display | `.github/workflows/package-flatpak-app.yml@refs/tags/<tag>` |
 
 Only the rows whose workflow exists in [`.github/workflows/`](../.github/workflows/) apply to this
 repository.
 
-The packages above hold the command-line tool. The egui desktop app's test
-build is not part of releases and is never signed: a `.flatpak` built by
-`package-flatpak-app.yml` from
-[`packaging/flatpak-app/`](../packaging/flatpak-app/) with
-`make package-flatpak-app`, kept as a workflow artifact for a few days, for
-testers.
+The other packages hold the command-line tool; only `package-flatpak-app.yml`,
+from [`packaging/flatpak-app/`](../packaging/flatpak-app/) with
+`make package-flatpak-app`, holds the desktop app. On `main` and on pull
+requests it keeps the bundle for a few days as a workflow artifact, unsigned,
+for testers.
 
-## Intended checks before publishing
+The command-line Flatpak can use one of your folders, `Documents/OpSecMap`:
+start it there, or give paths in it. A map saved elsewhere in the home folder
+is kept in `~/.var/app/io.github.onyks_os.OpSecMap`.
+
+## Checks before publishing
 
 1. **Built** by `make package-<format>` — the same target a maintainer runs locally.
 2. **Installed in a clean container** of each distribution it targets, through that distribution's
@@ -32,8 +34,6 @@ testers.
 3. **Described** by a CycloneDX SBOM read from the package itself (`make sbom-files`; see
    [docs/sbom.md](sbom.md)).
 4. **Signed** with Sigstore by its own workflow and attached to a GitHub Release.
-   Verification instructions must be added to [docs/verification.md](verification.md)
-   when the first packages are published.
 
 On a pull request that touches the packaging, the workflow runs steps 1–3 and publishes nothing, so a
 broken package is found in review rather than at release time.
@@ -41,7 +41,8 @@ broken package is found in review rather than at release time.
 ## Before tagging
 
 - The version in every packaging file that carries its own copy — `pkgver` in
-  `packaging/arch/PKGBUILD` — equals the manifest's. `make release-check` checks it.
+  `packaging/arch/PKGBUILD` — equals the manifest's. `make release-check` checks it, and
+  the desktop app's version too.
 - Where a package format is a skeleton (`make todo` lists what is left), its workflow fails on the
   tag: fill it in, or remove the format — its workflow, its `make/features/pkg-*.mk` and its
   `packaging/<format>/` directory.

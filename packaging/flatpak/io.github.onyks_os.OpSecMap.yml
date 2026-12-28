@@ -12,12 +12,16 @@ sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 command: opsecmap
 
-# Nothing outside the sandbox, until the program needs it: each permission is a
-# decision to record here, with its reason. The CLI reads commands from stdin and
-# opens no files, so it needs none. The planned save/open commands will need file
-# access; prefer a narrow grant such as --filesystem=xdg-documents/OpSecMap over
-# the whole home directory, and record the reason here.
-finish-args: []
+# Each permission is a decision, with its reason:
+# - xdg-documents/OpSecMap: the one folder of yours that `save`, `export` and
+#   `open` can reach, created if missing;
+# - persist=.: a file saved anywhere else in the home folder is kept in
+#   ~/.var/app/io.github.onyks_os.OpSecMap. Without it the sandbox's home is
+#   temporary: `save` would report success and the map would be lost on exit.
+# No network.
+finish-args:
+  - --filesystem=xdg-documents/OpSecMap:create
+  - --persist=.
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin

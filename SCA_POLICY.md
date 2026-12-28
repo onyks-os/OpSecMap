@@ -35,5 +35,4 @@ without implementing any of its own. A security alert is investigated in the
 context of how OpSecMap uses that dependency; accepted risks are recorded rather
 than silently ignored.
 
-There is no published release or committed remediation-time guarantee at this
-stage. Security reports follow [SECURITY.md](SECURITY.md).
+There is no committed remediation-time guarantee at this stage. Security reports follow [SECURITY.md](SECURITY.md).
