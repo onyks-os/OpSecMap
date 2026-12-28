@@ -316,9 +316,9 @@ pub struct BlockedRoute {
 impl BlockedRoute {
     /// Creates a record for a route with its unresolved prerequisites.
     ///
-    /// Private: only the evaluator may declare a route blocked. `missing` is
+    /// Not public: only the evaluator may declare a route blocked. `missing` is
     /// never empty, otherwise the route would have fired during expansion.
-    fn new(route: RouteId, target: ResourceId, missing: Vec<ResourceId>) -> Self {
+    pub(super) fn new(route: RouteId, target: ResourceId, missing: Vec<ResourceId>) -> Self {
         debug_assert!(
             !missing.is_empty(),
             "a blocked route must miss at least one prerequisite"

@@ -4,7 +4,8 @@
 //! Text rendering of evaluation results. Every function returns text; none prints.
 
 use opsecmap::{
-    BlockedRoute, DependencyMap, Evaluation, Resource, ResourceId, ResourceStatus, Scenario,
+    circular_routes, BlockedRoute, DependencyMap, Evaluation, Resource, ResourceId, ResourceStatus,
+    Scenario,
 };
 
 /// Summarizes the scenario's assumptions, such as
@@ -61,8 +62,21 @@ pub(crate) fn blocked_route_line(blocked: &BlockedRoute) -> String {
     )
 }
 
+/// Warns about a route that needs what only its own target can give back.
+pub(crate) fn circular_route_line(circular: &BlockedRoute) -> String {
+    let missing: Vec<&str> = circular.missing().iter().map(ResourceId::as_str).collect();
+    format!(
+        "Warning: {} cannot recover {}: it needs {}, which depends on {} itself",
+        circular.route().as_str(),
+        circular.target().as_str(),
+        missing.join(", "),
+        circular.target().as_str()
+    )
+}
+
 /// Returns one line per map resource, in map order, followed by the blocked
-/// routes or `Blocked routes: none`.
+/// routes or `Blocked routes: none`, and a warning for each route that goes
+/// in a circle.
 pub(crate) fn scenario_report(
     map: &DependencyMap,
     evaluation: &Evaluation,
@@ -78,6 +92,7 @@ pub(crate) fn scenario_report(
     } else {
         lines.extend(evaluation.blocked_routes().iter().map(blocked_route_line));
     }
+    lines.extend(circular_routes(map).iter().map(circular_route_line));
     lines
 }
 
@@ -133,6 +148,27 @@ mod tests {
         let scenario = Scenario::new(ids(initial), ids(excluded)).expect("valid scenario");
         let evaluation = Evaluation::evaluate(map, &scenario).expect("scenario IDs exist");
         scenario_report(map, &evaluation, &scenario)
+    }
+
+    #[test]
+    fn a_route_that_goes_in_a_circle_is_reported_even_while_all_works() {
+        let mut map = example_map();
+        let route = Route::new(
+            RouteId::new("sheet-by-email".to_string()).expect("valid ID"),
+            "Test".to_string(),
+            id("recovery-sheet"),
+            ids(&["email"]),
+        );
+        map.insert_route(route.expect("valid")).expect("fits");
+
+        let lines = report(&map, &["password-store", "phone"], &[]);
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some(
+                "Warning: email-recovery cannot recover email: it needs recovery-sheet, \
+                 which depends on email itself"
+            )
+        );
     }
 
     #[test]
