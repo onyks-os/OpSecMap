@@ -6,10 +6,11 @@
 use super::resource::ResourceId;
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::Arc;
 
 /// Stable identifier for an access or recovery route.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RouteId(String);
+pub struct RouteId(Arc<str>);
 
 impl RouteId {
     /// Creates a validated route identifier.
@@ -22,7 +23,7 @@ impl RouteId {
         if value.trim().is_empty() {
             return Err(RouteError::InvalidId);
         }
-        Ok(Self(value))
+        Ok(Self(value.into()))
     }
 
     /// Returns the identifier as borrowed text.
@@ -41,11 +42,11 @@ pub struct Route {
     /// Stable identity of this procedure.
     id: RouteId,
     /// Human-readable description of the procedure.
-    label: String,
+    label: Arc<str>,
     /// Resource made accessible when the procedure succeeds.
     target: ResourceId,
     /// Resources that must all be accessible for this procedure to succeed.
-    prerequisites: Vec<ResourceId>,
+    prerequisites: Arc<[ResourceId]>,
 }
 
 impl Route {
@@ -78,9 +79,9 @@ impl Route {
         }
         Ok(Self {
             id,
-            label,
+            label: label.into(),
             target,
-            prerequisites,
+            prerequisites: prerequisites.into(),
         })
     }
 

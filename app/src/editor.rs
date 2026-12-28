@@ -79,8 +79,8 @@ struct Snapshot {
     version: u64,
 }
 
-/// How many changes can be undone. Maps are small; a hundred copies of one
-/// with fifty resources take well under a megabyte.
+/// How many changes can be undone. The copies share their texts: a hundred of
+/// a map with fifty resources take about 0.7 MB.
 const UNDO_LIMIT: usize = 100;
 
 impl Default for Editor {
@@ -538,7 +538,6 @@ impl Editor {
         })
     }
 
-    /// The label of `id`, or the ID itself if it is not in the map.
     /// The label of resource `id`, or the ID itself if it has none.
     #[must_use]
     pub fn label_of<'a>(&'a self, id: &'a ResourceId) -> &'a str {

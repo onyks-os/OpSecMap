@@ -12,7 +12,7 @@ use super::{Resource, ResourceId, Route, RouteId};
 /// A validated dependency map containing resources and their relationships.
 ///
 /// A clone is as valid as the original: an editor can keep earlier versions
-/// to undo changes.
+/// to undo changes. Clones share their IDs and labels, so they are small.
 #[derive(Debug, Clone)]
 pub struct DependencyMap {
     /// Resources currently registered in the map.

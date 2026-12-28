@@ -4,6 +4,7 @@
 //! Domain model for OpSecMap.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// Creates a resource from textual identifier and label values.
 ///
@@ -20,7 +21,7 @@ pub fn create_resource(id: String, label: String) -> Result<Resource, ResourceEr
 ///
 /// The wrapped string is private so callers cannot bypass validation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ResourceId(String);
+pub struct ResourceId(Arc<str>);
 
 impl ResourceId {
     /// Creates a resource identifier.
@@ -33,7 +34,7 @@ impl ResourceId {
         if value.trim().is_empty() {
             return Err(ResourceError::InvalidId);
         }
-        Ok(ResourceId(value))
+        Ok(ResourceId(value.into()))
     }
 
     /// Returns the identifier as borrowed text.
@@ -47,7 +48,7 @@ impl ResourceId {
 #[derive(Debug, Clone)]
 pub struct Resource {
     /// Human-readable name; it is not used as a reference key.
-    label: String,
+    label: Arc<str>,
     /// Stable identity used by routes and lookups.
     id: ResourceId,
     /// How completely the user has documented the routes to this resource.
@@ -66,7 +67,7 @@ impl Resource {
             return Err(ResourceError::EmptyLabel);
         }
         Ok(Resource {
-            label,
+            label: label.into(),
             id,
             coverage: DocumentationCoverage::Unknown,
         })
@@ -91,7 +92,7 @@ impl Resource {
 
     /// Updates a validated label within the model.
     pub(super) fn set_label(&mut self, label: String) {
-        self.label = label;
+        self.label = label.into();
     }
 
     /// Returns how completely the routes to this resource are documented.
