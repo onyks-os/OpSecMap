@@ -11,8 +11,9 @@
 use std::collections::HashMap;
 
 use opsecmap::{
-    circular_routes, layout, losses, lost_with, BlockedRoute, DependencyMap, DocumentationCoverage,
-    Evaluation, Layout, Loss, Resource, ResourceId, ResourceStatus, Route, RouteId, Scenario,
+    circular_routes, group_losses, layout, losses, lost_with, BlockedRoute, DependencyMap,
+    DocumentationCoverage, Evaluation, Group, GroupLoss, Layout, Loss, Resource, ResourceId,
+    ResourceStatus, Route, RouteId, Scenario,
 };
 
 use crate::templates::{self, Template};
@@ -59,11 +60,15 @@ pub struct Editor {
     map: DependencyMap,
     /// Resources not in this table are [`Role::NotAssumed`].
     roles: HashMap<ResourceId, Role>,
+    /// The roles in the saved file.
+    saved_roles: HashMap<ResourceId, Role>,
     layout: Layout,
     /// The routes that go in a circle: see [`circular_routes`].
     circular: Vec<BlockedRoute>,
     /// For each resource available at the start, what losing it would cost.
     losses: Vec<Loss>,
+    /// The same for the groups of things kept together.
+    group_losses: Vec<GroupLoss>,
     /// The scenario built from the roles, and its evaluation. `Evaluation`
     /// owns its data, so it can live next to the map; only the
     /// `ResourceStatus` values it hands out borrow from it. `None` only if
@@ -115,8 +120,10 @@ impl Editor {
             layout: layout(&map),
             circular: circular_routes(&map),
             losses: Vec::new(),
+            group_losses: Vec::new(),
             map,
             roles: HashMap::new(),
+            saved_roles: HashMap::new(),
             evaluated: None,
             error: None,
             version: 0,
@@ -143,6 +150,13 @@ impl Editor {
     #[must_use]
     pub fn evaluation(&self) -> Option<&Evaluation> {
         self.evaluated.as_ref().map(|(_, evaluation)| evaluation)
+    }
+
+    /// The scenario the roles make. `None` only if the library refused it,
+    /// which the roles never allow.
+    #[must_use]
+    pub fn scenario(&self) -> Option<&Scenario> {
+        self.evaluated.as_ref().map(|(scenario, _)| scenario)
     }
 
     /// The status of `id` under the current scenario, by the library's rule.
@@ -195,6 +209,13 @@ impl Editor {
         &self.losses
     }
 
+    /// The groups that still have something accessible, each with what else
+    /// stops being accessible if all of it is lost.
+    #[must_use]
+    pub fn group_losses(&self) -> &[GroupLoss] {
+        &self.group_losses
+    }
+
     /// What stops being accessible if `id` is lost too.
     #[must_use]
     pub fn lost_with(&self, id: &ResourceId) -> Vec<ResourceId> {
@@ -228,15 +249,16 @@ impl Editor {
         self.error.as_deref()
     }
 
-    /// The map changed since it was opened, saved or created.
+    /// The map or the scenario changed since it was opened, saved or created.
     #[must_use]
     pub fn changed(&self) -> bool {
-        self.version != self.saved_version
+        self.version != self.saved_version || self.roles != self.saved_roles
     }
 
-    /// Records that the map was saved, as it is now.
+    /// Records that the map and the scenario were saved, as they are now.
     pub fn mark_saved(&mut self) {
         self.saved_version = self.version;
+        self.saved_roles.clone_from(&self.roles);
     }
 
     /// Whether there is a change to undo.
@@ -300,11 +322,14 @@ impl Editor {
         self.rebuild();
     }
 
-    /// Replaces the map with an opened one, and clears the scenario.
-    pub fn replace_map(&mut self, map: DependencyMap) {
+    /// Replaces the map and the scenario with opened ones.
+    pub fn replace_map(&mut self, map: DependencyMap, scenario: &Scenario) {
         let generation = self.generation.wrapping_add(1);
         *self = Editor::with_map(map);
         self.generation = generation;
+        self.set_roles(scenario.initially_available(), Role::Initial);
+        self.set_roles(scenario.excluded(), Role::Excluded);
+        self.mark_saved();
     }
 
     /// Changes each time the map is replaced by a new or opened one.
@@ -360,6 +385,19 @@ impl Editor {
 
     pub fn remove_route(&mut self, id: &RouteId) -> Outcome {
         self.change(|map| map.remove_route(id).map(drop).map_err(|e| e.to_string()))
+    }
+
+    /// Notes that `members` are kept together under `name`.
+    pub fn add_group(&mut self, name: &str, members: &[ResourceId]) -> Outcome {
+        self.change(|map| {
+            let group =
+                Group::new(name.trim().to_string(), members.to_vec()).map_err(|e| e.to_string())?;
+            map.insert_group(group).map_err(|e| e.to_string())
+        })
+    }
+
+    pub fn remove_group(&mut self, name: &str) -> Outcome {
+        self.change(|map| map.remove_group(name).map(drop).map_err(|e| e.to_string()))
     }
 
     /// Adds a resource called `label`, with an ID made from it: the user of
@@ -630,15 +668,22 @@ impl Editor {
     }
 
     /// Sets the role of `id` in the scenario and evaluates again. The roles
-    /// are not part of the map, so this does not count as a change to save.
+    /// are saved with the map, but undo leaves them as they are.
     pub fn set_role(&mut self, id: &ResourceId, role: Role) {
-        if self.map.find(id).is_none() {
-            return;
-        }
-        if role == Role::NotAssumed {
-            self.roles.remove(id);
-        } else {
-            self.roles.insert(id.clone(), role);
+        self.set_roles(std::slice::from_ref(id), role);
+    }
+
+    /// Sets the role of all of `ids`, as when a bag is stolen.
+    pub fn set_roles(&mut self, ids: &[ResourceId], role: Role) {
+        for id in ids {
+            if self.map.find(id).is_none() {
+                continue;
+            }
+            if role == Role::NotAssumed {
+                self.roles.remove(id);
+            } else {
+                self.roles.insert(id.clone(), role);
+            }
         }
         self.refresh();
     }
@@ -713,6 +758,11 @@ impl Editor {
             .as_ref()
             .and_then(|(scenario, _)| losses(&self.map, scenario).ok())
             .unwrap_or_default();
+        self.group_losses = self
+            .evaluated
+            .as_ref()
+            .and_then(|(scenario, _)| group_losses(&self.map, scenario).ok())
+            .unwrap_or_default();
     }
 }
 
@@ -757,7 +807,7 @@ fn resource_id(id: &str) -> Result<ResourceId, String> {
 #[allow(clippy::expect_used)]
 mod tests {
     use opsecmap::{
-        from_json, to_json, DocumentationCoverage, ResourceId, ResourceStatus, RouteId,
+        from_json, to_json, DocumentationCoverage, ResourceId, ResourceStatus, RouteId, Scenario,
     };
 
     use super::{slug, Editor, Role, RouteState};
@@ -900,7 +950,7 @@ mod tests {
     fn a_new_or_opened_map_starts_with_no_history() {
         let mut editor = example();
         assert!(editor.can_undo());
-        editor.replace_map(opsecmap::DependencyMap::new());
+        editor.replace_map(opsecmap::DependencyMap::new(), &Scenario::default());
         assert!(!editor.can_undo());
         assert!(!editor.undo());
     }
@@ -1046,14 +1096,59 @@ mod tests {
     }
 
     #[test]
-    fn replacing_the_map_clears_the_scenario_and_the_changed_flag() {
+    fn the_scenario_is_a_change_to_save_and_undo_leaves_it() {
+        let mut editor = example();
+        editor.mark_saved();
+        editor.set_role(&id("phone"), Role::Excluded);
+        assert!(editor.changed());
+        editor.set_role(&id("phone"), Role::NotAssumed);
+        assert!(!editor.changed(), "as saved again");
+        editor.set_role(&id("phone"), Role::Initial);
+        editor.mark_saved();
+        assert!(!editor.changed());
+        editor.undo();
+        assert_eq!(editor.role(&id("phone")), Role::Initial);
+    }
+
+    #[test]
+    fn things_kept_together_are_lost_together() {
+        let mut editor = example();
+        let bag = [id("phone"), id("recovery-sheet")];
+        assert!(editor.add_group(" ", &bag).is_err());
+        editor.add_group("Bag", &bag).expect("fits");
+        assert!(editor.add_group("Bag", &bag).is_err(), "the name is taken");
+        assert_eq!(editor.group_losses(), [], "nothing to lose yet");
+
+        for have in ["phone", "recovery-sheet", "password-store"] {
+            editor.set_role(&id(have), Role::Initial);
+        }
+        // Either alone leaves the email open: together they take it.
+        assert_eq!(editor.lost_with(&id("recovery-sheet")), []);
+        assert_eq!(
+            editor.group_losses(),
+            [("Bag".to_string(), vec![id("email"), id("bank")])]
+        );
+        editor.set_roles(&bag, Role::Excluded);
+        assert_eq!(editor.status(&id("phone")), ResourceStatus::Excluded);
+        assert_eq!(editor.group_losses(), [], "already lost");
+
+        editor.remove_group("Bag").expect("exists");
+        editor.undo();
+        assert_eq!(editor.map().groups().len(), 1);
+    }
+
+    #[test]
+    fn replacing_the_map_replaces_the_scenario_and_clears_the_changed_flag() {
         let mut editor = example();
         editor.set_role(&id("phone"), Role::Excluded);
         let map = from_json(&to_json(editor.map()).expect("map must serialize"))
             .expect("map must read back");
 
-        editor.replace_map(map);
+        let opened = Scenario::new(vec![id("email")], vec![id("bank")]).expect("valid");
+        editor.replace_map(map, &opened);
         assert!(!editor.changed());
+        assert_eq!(editor.role(&id("email")), Role::Initial);
+        assert_eq!(editor.role(&id("bank")), Role::Excluded);
         assert_eq!(editor.role(&id("phone")), Role::NotAssumed);
         assert_eq!(editor.status(&id("phone")), ResourceStatus::Undetermined);
     }

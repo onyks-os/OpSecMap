@@ -804,6 +804,10 @@ fn resource_response(
     if !response.dragged() {
         response.clone().on_hover_ui(|ui| {
             ui.label(summary);
+            let groups = editor.map().groups().iter();
+            for group in groups.filter(|group| group.members().contains(id)) {
+                ui.label(format!("kept together in: {}", group.name()));
+            }
             // Computed only for the node under the pointer.
             let lost = editor.lost_with(id);
             if !lost.is_empty() {
@@ -1325,7 +1329,10 @@ mod tests {
         };
         frame(&mut editor, &mut view);
         assert_eq!(view.generation, 0);
-        editor.replace_map(opsecmap::DependencyMap::new());
+        editor.replace_map(
+            opsecmap::DependencyMap::new(),
+            &opsecmap::Scenario::default(),
+        );
         frame(&mut editor, &mut view);
         assert_eq!(view.generation, editor.generation());
         assert_ne!(view.generation, 0);

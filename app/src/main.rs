@@ -15,6 +15,7 @@ mod files;
 mod graph;
 mod panels;
 mod secret;
+mod sheet;
 mod svg;
 mod templates;
 mod theme;
@@ -64,6 +65,7 @@ impl eframe::App for App {
             &mut self.graph,
             &mut self.reduced,
         );
+        self.files.guard_close(ui.ctx(), &self.editor);
         self.files.dialogs(ui.ctx(), &mut self.editor);
     }
 }

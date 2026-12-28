@@ -316,8 +316,8 @@ fn hex(color: Color32) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b())
 }
 
-/// Text made safe inside XML: a label such as `<b>` stays text.
-fn escape(text: &str) -> String {
+/// Text made safe inside XML and HTML: a label such as `<b>` stays text.
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

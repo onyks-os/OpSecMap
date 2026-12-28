@@ -24,14 +24,18 @@ pub struct Forms {
     route_label: String,
     route_target: Option<ResourceId>,
     route_prerequisites: Vec<ResourceId>,
+    group_name: String,
+    group_members: Vec<ResourceId>,
 }
 
 /// An action chosen while the map is borrowed for drawing, applied after.
 enum Action {
     Coverage(ResourceId, DocumentationCoverage),
     Role(ResourceId, Role),
+    Roles(Vec<ResourceId>, Role),
     RemoveResource(ResourceId),
     RemoveRoute(RouteId),
+    RemoveGroup(String),
 }
 
 /// For a status: an icon, a text, and a tone whose color is never the only
@@ -194,6 +198,11 @@ fn side(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) -> bool {
             ui.separator();
             routes(ui, editor, &mut actions);
             add_route(ui, editor, forms);
+            if !editor.map().is_empty() {
+                ui.separator();
+                groups(ui, editor, &mut actions);
+                add_group(ui, editor, forms);
+            }
             apply(editor, forms, actions);
         });
     pressed
@@ -208,10 +217,15 @@ fn apply(editor: &mut Editor, forms: &mut Forms, actions: Vec<Action>) {
                 editor.set_role(&id, role);
                 Ok(())
             }
+            Action::Roles(ids, role) => {
+                editor.set_roles(&ids, role);
+                Ok(())
+            }
             Action::RemoveResource(id) => {
                 let removed = editor.remove_resource(&id);
                 if removed.is_ok() {
                     forms.route_prerequisites.retain(|p| *p != id);
+                    forms.group_members.retain(|p| *p != id);
                     if forms.route_target.as_ref() == Some(&id) {
                         forms.route_target = None;
                     }
@@ -219,6 +233,7 @@ fn apply(editor: &mut Editor, forms: &mut Forms, actions: Vec<Action>) {
                 removed
             }
             Action::RemoveRoute(id) => editor.remove_route(&id),
+            Action::RemoveGroup(name) => editor.remove_group(&name),
         };
     }
 }
@@ -405,30 +420,9 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
     });
     ui.horizontal_wrapped(|ui| {
         ui.label("Needs all of");
-        for resource in editor.map().resources() {
-            let id = resource.id();
-            let mut checked = forms.route_prerequisites.contains(id);
-            if ui
-                .checkbox(&mut checked, editor.label_of(id))
-                .on_hover_text(id.as_str())
-                .changed()
-            {
-                if checked {
-                    forms.route_prerequisites.push(id.clone());
-                } else {
-                    forms.route_prerequisites.retain(|p| p != id);
-                }
-            }
-        }
+        tick(ui, editor, &mut forms.route_prerequisites);
     });
-    // Prerequisites in map order, whatever order they were ticked in.
-    let prerequisites: Vec<ResourceId> = editor
-        .map()
-        .resources()
-        .iter()
-        .map(|r| r.id().clone())
-        .filter(|id| forms.route_prerequisites.contains(id))
-        .collect();
+    let prerequisites = in_map_order(editor, &forms.route_prerequisites);
     let label = match (&forms.route_target, forms.route_label.trim()) {
         (Some(target), "") if !prerequisites.is_empty() => {
             editor.route_label_for(target, &prerequisites)
@@ -462,8 +456,68 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
         *forms = Forms {
             resource_id: std::mem::take(&mut forms.resource_id),
             resource_label: std::mem::take(&mut forms.resource_label),
+            group_name: std::mem::take(&mut forms.group_name),
+            group_members: std::mem::take(&mut forms.group_members),
             ..Forms::default()
         };
+    }
+}
+
+/// A box to tick for every resource; `chosen` are the ticked ones.
+fn tick(ui: &mut Ui, editor: &Editor, chosen: &mut Vec<ResourceId>) {
+    for resource in editor.map().resources() {
+        let id = resource.id();
+        let mut checked = chosen.contains(id);
+        if ui
+            .checkbox(&mut checked, resource.label())
+            .on_hover_text(id.as_str())
+            .changed()
+        {
+            if checked {
+                chosen.push(id.clone());
+            } else {
+                chosen.retain(|p| p != id);
+            }
+        }
+    }
+}
+
+/// `chosen` in map order, whatever order they were ticked in.
+fn in_map_order(editor: &Editor, chosen: &[ResourceId]) -> Vec<ResourceId> {
+    let ids = editor.map().resources().iter().map(|r| r.id().clone());
+    ids.filter(|id| chosen.contains(id)).collect()
+}
+
+/// What is kept together: one theft or fire takes all of it.
+fn groups(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
+    ui.heading("Kept together");
+    ui.label("Things in one bag or one drawer, which a theft or a fire takes at once.");
+    for (index, group) in editor.map().groups().iter().enumerate() {
+        let members = editor.labels_of(group.members());
+        list_row(ui, index, group.name(), &members, 80.0, |ui, _| {
+            if ui
+                .button("Remove")
+                .on_hover_text(format!("Remove {}; what is in it stays", group.name()))
+                .clicked()
+            {
+                actions.push(Action::RemoveGroup(group.name().to_string()));
+            }
+        });
+        ui.indent(("group", group.name()), |ui| ui.weak(members));
+    }
+}
+
+fn add_group(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
+    ui.horizontal_wrapped(|ui| {
+        field(ui, "Name", &mut forms.group_name, "e.g. Test bag");
+        tick(ui, editor, &mut forms.group_members);
+    });
+    if ui.button("Add group").clicked() {
+        let members = in_map_order(editor, &forms.group_members);
+        if editor.add_group(&forms.group_name, &members).is_ok() {
+            forms.group_name.clear();
+            forms.group_members.clear();
+        }
     }
 }
 
@@ -498,6 +552,23 @@ fn scenario(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
                 }
             },
         );
+    }
+    for (index, group) in editor.map().groups().iter().enumerate() {
+        let members = group.members();
+        let index = editor.map().resources().len() + index;
+        let name = format!("{} (all of it)", group.name());
+        let hover = editor.labels_of(members);
+        list_row(ui, index, &name, &hover, 150.0, |ui, _| {
+            let lost = members.iter().all(|id| editor.role(id) == Role::Excluded);
+            let (text, role) = if lost {
+                ("Have it again", Role::Initial)
+            } else {
+                ("Lose it all", Role::Excluded)
+            };
+            if ui.button(text).on_hover_text(hover.as_str()).clicked() {
+                actions.push(Action::Roles(members.to_vec(), role));
+            }
+        });
     }
 }
 
@@ -548,22 +619,35 @@ fn circles(ui: &mut Ui, editor: &Editor) {
 
 /// What losing one more thing would cost, the worst first.
 fn losses(ui: &mut Ui, editor: &Editor) {
-    if editor.losses().is_empty() {
+    if editor.losses().is_empty() && editor.group_losses().is_empty() {
         return;
     }
     ui.label(RichText::new("If you lost one more thing").strong());
-    let mut losses: Vec<_> = editor.losses().iter().collect();
-    losses.sort_by_key(|(_, lost)| std::cmp::Reverse(lost.len()));
-    let (costly, free): (Vec<_>, Vec<_>) = losses.into_iter().partition(|(_, l)| !l.is_empty());
-    for (id, lost) in costly {
+    let groups = editor.map().groups().iter();
+    let mut losses: Vec<(String, String, &[ResourceId])> = editor
+        .group_losses()
+        .iter()
+        .map(|(name, lost)| {
+            let group = groups.clone().find(|group| group.name() == name);
+            let members = group.map_or(String::new(), |group| editor.labels_of(group.members()));
+            (format!("{name} (all of it)"), members, lost.as_slice())
+        })
+        .collect();
+    losses.extend(editor.losses().iter().map(|(id, lost)| {
+        let (name, id) = (editor.label_of(id), id.as_str());
+        (name.to_string(), id.to_string(), lost.as_slice())
+    }));
+    losses.sort_by_key(|(_, _, lost)| std::cmp::Reverse(lost.len()));
+    let (costly, free): (Vec<_>, Vec<_>) = losses.into_iter().partition(|(_, _, l)| !l.is_empty());
+    for (name, hover, lost) in costly {
         ui.horizontal_wrapped(|ui| {
-            ui.strong(editor.label_of(id)).on_hover_text(id.as_str());
+            ui.strong(name).on_hover_text(hover);
             ui.label(format!("you also lose {}", editor.labels_of(lost)));
         });
     }
     if !free.is_empty() {
-        let names = editor.labels_of(free.into_iter().map(|(id, _)| id));
-        ui.label(format!("Nothing else for: {names}."));
+        let names: Vec<String> = free.into_iter().map(|(name, _, _)| name).collect();
+        ui.label(format!("Nothing else for: {}.", names.join(", ")));
     }
 }
 

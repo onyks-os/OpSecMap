@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Id, RichText, Ui};
 use opsecmap::{
-    check_writable, decrypt, encrypt, from_json, into_text, is_encrypted, read_map_file, to_json,
-    write_map_file, DependencyMap,
+    check_writable, decrypt, encrypt, from_json_with_scenario, into_text, is_encrypted,
+    read_map_file, to_json_with_scenario, write_map_file, DependencyMap, MapFileError, Scenario,
 };
 use zeroize::Zeroizing;
 
@@ -27,6 +27,8 @@ use crate::secret::SecretText;
 enum Replace {
     New,
     Open,
+    /// Close the window.
+    Close,
 }
 
 /// The dialog on screen, if any.
@@ -34,7 +36,7 @@ enum Replace {
 enum Dialog {
     #[default]
     None,
-    /// The map has unsaved changes and would be replaced.
+    /// The map has unsaved changes and would be replaced, or the window closed.
     Discard(Replace),
     /// An encrypted file was chosen and waits for its password. A wrong
     /// password keeps the dialog open, to try again.
@@ -53,11 +55,13 @@ enum Dialog {
     Export(PathBuf, Format),
 }
 
-/// What an export writes: the map's data, or a picture of its graph.
+/// What an export writes: the map's data, a picture of its graph, or what to do
+/// after each loss.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
     Json,
     Svg,
+    Sheet,
 }
 
 /// The File menu's state between frames.
@@ -66,6 +70,10 @@ pub struct Files {
     dialog: Dialog,
     /// The last success, such as "saved 3 resources…", shown next to the menu.
     notice: Option<String>,
+    /// The window closes once the map is saved.
+    close_after_save: bool,
+    /// The user was asked, and the window is closing.
+    leaving: bool,
 }
 
 /// The ids of the password fields, so their egui state can be dropped.
@@ -88,37 +96,49 @@ fn counts(map: &DependencyMap) -> String {
 }
 
 /// Opens `bytes`, decrypting them with `password` if they are encrypted.
-fn open_bytes(bytes: &[u8], password: Option<&str>) -> Result<DependencyMap, String> {
+fn open_bytes(bytes: &[u8], password: Option<&str>) -> Result<(DependencyMap, Scenario), String> {
+    let read = |bytes| {
+        let text = into_text(bytes).map_err(|e| e.to_string())?;
+        from_json_with_scenario(text).map_err(|e| e.to_string())
+    };
     if is_encrypted(bytes) {
         let password = password.ok_or("this file is encrypted: enter its password")?;
-        let plaintext = decrypt(bytes, password.as_bytes()).map_err(|e| e.to_string())?;
-        from_json(into_text(&plaintext).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        read(&decrypt(bytes, password.as_bytes()).map_err(|e| e.to_string())?)
     } else {
-        from_json(into_text(bytes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        read(bytes)
     }
 }
 
-/// Encrypts `map` with `password` and writes it to `path`. The destination is
+/// The map and its scenario as text, in a buffer that clears itself.
+fn text_of(editor: &Editor) -> Result<Zeroizing<String>, MapFileError> {
+    let text = match editor.scenario() {
+        Some(scenario) => to_json_with_scenario(editor.map(), scenario),
+        None => to_json_with_scenario(editor.map(), &Scenario::default()),
+    };
+    text.map(Zeroizing::new)
+}
+
+/// Encrypts the map and its scenario with `password` and writes it to `path`. The destination is
 /// checked before the slow key derivation, as in the CLI.
-fn save(map: &DependencyMap, path: &Path, password: &str) -> Result<String, String> {
-    let text = Zeroizing::new(to_json(map).map_err(|e| e.to_string())?);
+fn save(editor: &Editor, path: &Path, password: &str) -> Result<String, String> {
+    let text = text_of(editor).map_err(|e| e.to_string())?;
     check_writable(path).map_err(|e| e.to_string())?;
     let ciphertext = encrypt(text.as_bytes(), password.as_bytes()).map_err(|e| e.to_string())?;
     write_map_file(path, &ciphertext).map_err(|e| e.to_string())?;
     Ok(format!(
         "saved {} to {} (encrypted)",
-        counts(map),
+        counts(editor.map()),
         file_name(path)
     ))
 }
 
-/// Writes `map` to `path` as plain JSON.
-fn export(map: &DependencyMap, path: &Path) -> Result<String, String> {
-    let text = Zeroizing::new(to_json(map).map_err(|e| e.to_string())?);
+/// Writes the map and its scenario to `path` as plain JSON.
+fn export(editor: &Editor, path: &Path) -> Result<String, String> {
+    let text = text_of(editor).map_err(|e| e.to_string())?;
     write_map_file(path, text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(format!(
         "exported {} to {} (plain text, NOT ENCRYPTED)",
-        counts(map),
+        counts(editor.map()),
         file_name(path)
     ))
 }
@@ -133,6 +153,19 @@ fn export_picture(editor: &Editor, path: &Path) -> Result<String, String> {
         file_name(path)
     ))
 }
+
+/// Writes the emergency sheet, as atomically as a map.
+fn export_sheet(editor: &Editor, path: &Path) -> Result<String, String> {
+    let page = Zeroizing::new(crate::sheet::page(editor).ok_or(NOTHING_TO_LOSE)?);
+    write_map_file(path, page.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        "exported the emergency sheet to {} (NOT ENCRYPTED): open it in a browser to print it",
+        file_name(path)
+    ))
+}
+
+const NOTHING_TO_LOSE: &str = "the emergency sheet says what to do if you lose what you have: \
+     first mark in the scenario what is available at the start";
 
 /// A new password must not be empty and must be typed twice the same.
 fn check_new_password(password: &SecretText, repeat: &SecretText) -> Result<(), String> {
@@ -192,6 +225,13 @@ impl Files {
             {
                 self.pick_picture();
             }
+            if ui
+                .button("Export emergency sheet…")
+                .on_hover_text("What to do if you lose each thing you have, to print")
+                .clicked()
+            {
+                self.pick_sheet(editor);
+            }
         });
     }
 
@@ -223,10 +263,28 @@ impl Files {
         }
     }
 
+    /// Keeps the window open to ask, if it is closing with unsaved changes.
+    pub fn guard_close(&mut self, ctx: &egui::Context, editor: &Editor) {
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        if closing && !self.leaving && editor.changed() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close(ctx);
+            self.dialog = Dialog::Discard(Replace::Close);
+        }
+    }
+
+    /// Closes the window, without asking again.
+    fn leave(&mut self, ctx: &egui::Context) {
+        self.close(ctx);
+        self.leaving = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
     /// Draws the open dialog, if any, and acts on its buttons.
     pub fn dialogs(&mut self, ctx: &egui::Context, editor: &mut Editor) {
         let choice = match &mut self.dialog {
             Dialog::None => return,
+            Dialog::Discard(Replace::Close) => close_dialog(ctx),
             Dialog::Discard(_) => discard_dialog(ctx),
             Dialog::Unlock { name, password, .. } => unlock_dialog(ctx, name, password),
             Dialog::Save {
@@ -240,6 +298,11 @@ impl Files {
             Choice::Nothing => {}
             Choice::Cancel => self.close(ctx),
             Choice::Confirm => self.confirm(ctx, editor),
+            Choice::SaveFirst => {
+                self.close(ctx);
+                self.pick_save();
+                self.close_after_save = self.busy();
+            }
         }
     }
 
@@ -251,7 +314,11 @@ impl Files {
             Dialog::Discard(next) => {
                 let next = *next;
                 self.close(ctx);
-                self.replace(editor, next);
+                if next == Replace::Close {
+                    self.leave(ctx);
+                } else {
+                    self.replace(editor, next);
+                }
                 return;
             }
             Dialog::Unlock {
@@ -259,9 +326,9 @@ impl Files {
                 bytes,
                 password,
             } => match open_bytes(bytes, Some(password.expose())) {
-                Ok(map) => {
+                Ok((map, scenario)) => {
                     self.notice = Some(format!("opened {} from {name}", counts(&map)));
-                    editor.replace_map(map);
+                    editor.replace_map(map, &scenario);
                     Ok(())
                 }
                 Err(message) => {
@@ -275,19 +342,24 @@ impl Files {
                 password,
                 repeat,
             } => check_new_password(password, repeat)
-                .and_then(|()| save(editor.map(), path, password.expose()))
+                .and_then(|()| save(editor, path, password.expose()))
                 .map(|message| {
                     self.notice = Some(message);
                     editor.mark_saved();
+                    self.leaving = self.close_after_save;
                 }),
             Dialog::Export(path, Format::Json) => {
-                export(editor.map(), path).map(|message| self.notice = Some(message))
+                export(editor, path).map(|message| self.notice = Some(message))
             }
             Dialog::Export(path, Format::Svg) => {
                 export_picture(editor, path).map(|message| self.notice = Some(message))
             }
+            Dialog::Export(path, Format::Sheet) => {
+                export_sheet(editor, path).map(|message| self.notice = Some(message))
+            }
         };
         match done {
+            Ok(()) if self.leaving => self.leave(ctx),
             Ok(()) => self.close(ctx),
             Err(message) => editor.report(message),
         }
@@ -297,6 +369,7 @@ impl Files {
     /// cleared, and so is the egui state of the password fields.
     fn close(&mut self, ctx: &egui::Context) {
         self.dialog = Dialog::None;
+        self.close_after_save = false;
         ctx.data_mut(|data| {
             data.remove::<egui::text_edit::TextEditState>(Id::unique(PASSWORD));
             data.remove::<egui::text_edit::TextEditState>(Id::unique(REPEAT));
@@ -314,7 +387,7 @@ impl Files {
     fn replace(&mut self, editor: &mut Editor, next: Replace) {
         match next {
             Replace::New => {
-                editor.replace_map(DependencyMap::new());
+                editor.replace_map(DependencyMap::new(), &Scenario::default());
                 self.notice = Some("new empty map".to_string());
             }
             Replace::Open => {
@@ -322,6 +395,8 @@ impl Files {
                     self.open(editor, &path);
                 }
             }
+            // Only `confirm` closes the window: it needs the context.
+            Replace::Close => {}
         }
     }
 
@@ -339,9 +414,9 @@ impl Files {
             return;
         }
         match open_bytes(&bytes, None) {
-            Ok(map) => {
+            Ok((map, scenario)) => {
                 self.notice = Some(format!("opened {} from {}", counts(&map), file_name(path)));
-                editor.replace_map(map);
+                editor.replace_map(map, &scenario);
             }
             Err(message) => editor.report(message),
         }
@@ -379,6 +454,20 @@ impl Files {
             self.dialog = Dialog::Export(path, Format::Svg);
         }
     }
+
+    fn pick_sheet(&mut self, editor: &mut Editor) {
+        // Said now, not after choosing where to save.
+        if crate::sheet::page(editor).is_none() {
+            return editor.report(NOTHING_TO_LOSE.to_string());
+        }
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Web page", &["html"])
+            .set_file_name("emergency-sheet.html")
+            .save_file()
+        {
+            self.dialog = Dialog::Export(path, Format::Sheet);
+        }
+    }
 }
 
 /// What the user did in a dialog this frame.
@@ -387,6 +476,8 @@ enum Choice {
     Nothing,
     Confirm,
     Cancel,
+    /// Save, then do what was asked.
+    SaveFirst,
 }
 
 /// The two buttons at the bottom of every dialog. Escape cancels too.
@@ -418,6 +509,23 @@ fn discard_dialog(ctx: &egui::Context) -> Choice {
             ui.heading("Unsaved changes");
             ui.label("The map has changes that are not saved. Discard them?");
             buttons(ui, "Discard changes")
+        })
+        .inner
+}
+
+fn close_dialog(ctx: &egui::Context) -> Choice {
+    egui::Modal::new(Id::unique("close"))
+        .show(ctx, |ui| {
+            ui.heading("Unsaved changes");
+            ui.label("The map or its scenario has changes that are not saved.");
+            ui.horizontal(|ui| {
+                let save = ui.button("Save encrypted…").clicked();
+                match buttons(ui, "Close without saving") {
+                    Choice::Nothing if save => Choice::SaveFirst,
+                    choice => choice,
+                }
+            })
+            .inner
         })
         .inner
 }
@@ -477,6 +585,11 @@ fn export_dialog(ctx: &egui::Context, path: &Path, format: Format) -> Choice {
              resource and route, with their names. Print it, or keep it where you keep \
              the map, and delete it when you are done."
         }
+        Format::Sheet => {
+            "⚠ The sheet will NOT be encrypted: it names what you have and every way into \
+             your accounts. Print it, delete the file, and keep the paper where you find it \
+             without your phone or computer, away from the things it is about."
+        }
     };
     egui::Modal::new(Id::unique("export"))
         .show(ctx, |ui| {
@@ -499,11 +612,89 @@ mod tests {
         secret
     }
 
-    fn sample() -> DependencyMap {
+    fn sample() -> Editor {
         let mut editor = Editor::default();
         editor.add_resource("email", "Test email").unwrap();
         editor.add_resource("phone", "Test phone").unwrap();
-        from_json(&to_json(editor.map()).unwrap()).unwrap()
+        let phone = editor.map().resources()[1].id().clone();
+        editor.set_role(&phone, crate::editor::Role::Initial);
+        editor
+    }
+
+    /// `opened` as text, to compare with a map that was saved.
+    fn text((map, scenario): (DependencyMap, Scenario)) -> String {
+        to_json_with_scenario(&map, &scenario).unwrap()
+    }
+
+    /// Runs one frame of the dialogs, in a window that is `closing` or not.
+    /// Returns the commands sent to the window.
+    fn frame(
+        context: &egui::Context,
+        files: &mut Files,
+        editor: &mut Editor,
+        closing: bool,
+    ) -> Vec<egui::ViewportCommand> {
+        let mut input = egui::RawInput::default();
+        if closing {
+            let window = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+            window.events.push(egui::ViewportEvent::Close);
+        }
+        let mut output = context.run_ui(input, |ui| {
+            files.guard_close(ui.ctx(), editor);
+            files.dialogs(ui.ctx(), editor);
+        });
+        output.textures_delta.clear();
+        output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone()
+    }
+
+    #[test]
+    fn a_window_with_unsaved_changes_asks_before_closing() {
+        use egui::ViewportCommand::{CancelClose, Close};
+        let context = egui::Context::default();
+        let (mut files, mut editor) = (Files::default(), sample());
+        let sent = frame(&context, &mut files, &mut editor, true);
+        assert!(sent.contains(&CancelClose));
+        assert!(matches!(files.dialog, Dialog::Discard(Replace::Close)));
+
+        // Cancel: it stays open, and asks again the next time.
+        files.close(&context);
+        assert!(frame(&context, &mut files, &mut editor, true).contains(&CancelClose));
+
+        // "Close without saving": it closes, and is not stopped again.
+        files.confirm(&context, &mut editor);
+        assert!(frame(&context, &mut files, &mut editor, false).contains(&Close));
+        assert!(!frame(&context, &mut files, &mut editor, true).contains(&CancelClose));
+    }
+
+    #[test]
+    fn a_window_without_changes_closes_and_so_does_one_just_saved() {
+        use egui::ViewportCommand::{CancelClose, Close};
+        let context = egui::Context::default();
+        let (mut files, mut editor) = (Files::default(), sample());
+        editor.mark_saved();
+        assert!(!frame(&context, &mut files, &mut editor, true).contains(&CancelClose));
+
+        let dir = std::env::temp_dir().join(format!("opsecmap-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        editor.add_resource("bank", "Test bank").unwrap();
+        files.dialog = Dialog::Save {
+            path: dir.join("map.opsecmap"),
+            password: secret("pass"),
+            repeat: secret("other"),
+        };
+        files.close_after_save = true;
+        files.confirm(&context, &mut editor);
+        assert!(!files.leaving, "a failed save keeps the window open");
+        if let Dialog::Save { repeat, .. } = &mut files.dialog {
+            *repeat = secret("pass");
+        }
+        files.confirm(&context, &mut editor);
+        assert!(!editor.changed());
+        assert!(!files.busy(), "the typed passwords are gone");
+        assert!(frame(&context, &mut files, &mut editor, false).contains(&Close));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -519,12 +710,12 @@ mod tests {
         assert!(open_bytes(&bytes, Some("wrong")).is_err());
         assert!(open_bytes(&bytes, None).is_err());
         let opened = open_bytes(&bytes, Some("correct horse")).unwrap();
-        assert_eq!(to_json(&opened).unwrap(), to_json(&sample()).unwrap());
+        assert_eq!(text(opened), *text_of(&sample()).unwrap());
 
         let plain = dir.join("map.json");
         assert!(export(&sample(), &plain).unwrap().contains("NOT ENCRYPTED"));
         let opened = open_bytes(&read_map_file(&plain).unwrap(), None).unwrap();
-        assert_eq!(to_json(&opened).unwrap(), to_json(&sample()).unwrap());
+        assert_eq!(text(opened), *text_of(&sample()).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -550,7 +741,7 @@ mod tests {
                 bytes: Zeroizing::new(b"OPSECMAP".to_vec()),
                 password: secret("typed"),
             },
-            notice: None,
+            ..Files::default()
         };
         let mut editor = Editor::default();
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
