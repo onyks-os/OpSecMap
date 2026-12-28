@@ -23,12 +23,15 @@ mod storage;
 pub use crypto::{decrypt, encrypt, is_encrypted, CryptoError};
 pub use layout::{layout, Edge, Layout, Node, PlacedNode, Waypoint};
 pub use model::{
-    circular_routes, create_resource, losses, lost_with, AccessEvidence, AccessOrigin,
-    BlockedRoute, DependencyMap, DocumentationCoverage, Evaluation, EvaluationError, Loss,
-    MapError, Resource, ResourceError, ResourceId, ResourceStatus, Route, RouteError, RouteId,
-    Scenario, ScenarioError,
+    circular_routes, create_resource, group_losses, losses, lost_with, recovery_plan,
+    AccessEvidence, AccessOrigin, BlockedRoute, DependencyMap, DocumentationCoverage, Evaluation,
+    EvaluationError, Group, GroupError, GroupLoss, Loss, MapError, RecoveryPlan, RecoveryStep,
+    Resource, ResourceError, ResourceId, ResourceStatus, Route, RouteError, RouteId, Scenario,
+    ScenarioError,
 };
-pub use persistence::{from_json, to_json, MapFileError};
+pub use persistence::{
+    from_json, from_json_with_scenario, to_json, to_json_with_scenario, MapFileError,
+};
 pub use storage::{
     check_writable, into_text, read_map_file, write_map_file, StorageError, MAX_FILE_BYTES,
 };

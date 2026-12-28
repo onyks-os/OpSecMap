@@ -8,8 +8,9 @@
 use std::error::Error;
 
 use opsecmap::{
-    create_resource, from_json, to_json, DependencyMap, DocumentationCoverage, Evaluation,
-    MapError, MapFileError, ResourceError, ResourceId, Route, RouteError, RouteId, Scenario,
+    create_resource, from_json, from_json_with_scenario, to_json, to_json_with_scenario,
+    DependencyMap, DocumentationCoverage, Evaluation, EvaluationError, Group, GroupError, MapError,
+    MapFileError, ResourceError, ResourceId, Route, RouteError, RouteId, Scenario,
 };
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -111,23 +112,23 @@ fn other_format_is_not_a_map_file() {
 }
 
 #[test]
-fn version_2_is_unsupported() {
-    let text = r#"{"format": "opsecmap-map", "version": 2, "resources": [], "routes": []}"#;
+fn version_3_is_unsupported() {
+    let text = r#"{"format": "opsecmap-map", "version": 3, "resources": [], "routes": []}"#;
 
     assert!(matches!(
         from_json(text),
-        Err(MapFileError::UnsupportedVersion(2))
+        Err(MapFileError::UnsupportedVersion(3))
     ));
 }
 
 #[test]
-fn version_2_with_new_fields_is_unsupported_not_json() {
+fn version_3_with_new_fields_is_unsupported_not_json() {
     // A future version may add fields; the header check must come first.
-    let text = r#"{"format": "opsecmap-map", "version": 2, "tags": ["work"], "groups": {}}"#;
+    let text = r#"{"format": "opsecmap-map", "version": 3, "tags": ["work"], "groups": {}}"#;
 
     assert!(matches!(
         from_json(text),
-        Err(MapFileError::UnsupportedVersion(2))
+        Err(MapFileError::UnsupportedVersion(3))
     ));
 }
 
@@ -191,12 +192,12 @@ fn missing_field_is_a_json_error() {
 
 #[test]
 fn error_message_names_the_underlying_problem() {
-    let text = r#"{"format": "opsecmap-map", "version": 2, "resources": [], "routes": []}"#;
+    let text = r#"{"format": "opsecmap-map", "version": 3, "resources": [], "routes": []}"#;
     let message = from_json(text).map(|_| ()).err().map(|e| e.to_string());
 
     assert_eq!(
         message.as_deref(),
-        Some("unsupported map file version 2 (this build reads version 1)")
+        Some("unsupported map file version 3 (this build reads versions 1 and 2)")
     );
 }
 
@@ -210,4 +211,87 @@ fn routes_written_before_resources_are_accepted() {
         "version": 1, "format": "opsecmap-map"}"#;
 
     assert!(from_json(text).is_ok());
+}
+
+/// The demo map with the phone and the sheet kept together, and the phone lost.
+fn demo_with_scenario() -> Result<(DependencyMap, Scenario), Box<dyn Error>> {
+    let mut map = demo_map()?;
+    map.insert_group(Group::new(
+        "Bag".to_string(),
+        vec![resource_id("phone")?, resource_id("recovery-sheet")?],
+    )?)?;
+    let scenario = Scenario::new(
+        vec![
+            resource_id("recovery-sheet")?,
+            resource_id("password-store")?,
+        ],
+        vec![resource_id("phone")?],
+    )?;
+    Ok((map, scenario))
+}
+
+#[test]
+fn groups_and_the_scenario_come_back_from_a_version_2_file() -> TestResult {
+    let (map, scenario) = demo_with_scenario()?;
+    let text = to_json_with_scenario(&map, &scenario)?;
+    assert!(text.contains("\"version\": 2"));
+    assert_eq!(text.len(), text.capacity());
+
+    let (read, read_scenario) = from_json_with_scenario(&text)?;
+    assert_eq!(read.groups(), map.groups());
+    assert_eq!(read_scenario, scenario);
+    assert_eq!(to_json_with_scenario(&read, &read_scenario)?, text);
+    Ok(())
+}
+
+#[test]
+fn only_what_version_1_cannot_hold_needs_version_2() -> TestResult {
+    let (with_group, scenario) = demo_with_scenario()?;
+    let is_version = |text: &str, n: u32| text.contains(&format!("\"version\": {n}"));
+    assert!(is_version(&to_json(&demo_map()?)?, 1));
+    assert!(is_version(&to_json(&with_group)?, 2));
+    let with_scenario = to_json_with_scenario(&demo_map()?, &scenario)?;
+    assert!(is_version(&with_scenario, 2));
+
+    // A version 1 file still opens, with an empty scenario.
+    assert_eq!(from_json_with_scenario(FIXTURE)?.1, Scenario::default());
+    Ok(())
+}
+
+/// A version 2 file with resources `a` and `b`.
+fn full_file(groups: &str, scenario: &str) -> String {
+    file_with_routes("")
+        .replace("\"version\": 1", "\"version\": 2")
+        .replace(
+            "\"routes\": []",
+            &format!(r#""routes": [], "groups": [{groups}], "scenario": {{{scenario}}}"#),
+        )
+}
+
+#[test]
+fn a_version_2_file_is_checked_as_strictly() {
+    const NONE: &str = r#""available": [], "lost": []"#;
+    assert!(from_json(&full_file("", NONE)).is_ok());
+    assert!(matches!(
+        from_json(&full_file(r#"{"name": "Bag", "members": []}"#, NONE)),
+        Err(MapFileError::Group(GroupError::NoMembers))
+    ));
+    assert!(matches!(
+        from_json(&full_file(r#"{"name": "Bag", "members": ["c"]}"#, NONE)),
+        Err(MapFileError::Map(MapError::UnknownGroupMember(id))) if id.as_str() == "c"
+    ));
+    assert!(matches!(
+        from_json(&full_file("", r#""available": ["a"], "lost": ["a"]"#)),
+        Err(MapFileError::Scenario(_))
+    ));
+    assert!(matches!(
+        from_json(&full_file("", r#""available": [], "lost": ["c"]"#)),
+        Err(MapFileError::ScenarioResource(EvaluationError::UnknownExcludedResource(id)))
+            if id.as_str() == "c"
+    ));
+    // Both new fields are required in version 2, and unknown in version 1.
+    let without = file_with_routes("").replace("\"version\": 1", "\"version\": 2");
+    assert!(matches!(from_json(&without), Err(MapFileError::Json(_))));
+    let old = full_file("", NONE).replace("\"version\": 2", "\"version\": 1");
+    assert!(matches!(from_json(&old), Err(MapFileError::Json(_))));
 }

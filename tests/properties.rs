@@ -91,7 +91,7 @@ proptest! {
 
     #[test]
     fn from_json_never_panics_on_map_shaped_json(
-        version in any::<u32>(),
+        version in prop_oneof![1..=2_u32, any::<u32>()],
         ids in proptest::collection::vec("[a-z,\\- ]{0,6}", 0..6),
         target in "[a-z]{0,4}",
     ) {
@@ -104,6 +104,13 @@ proptest! {
             resources.join(","),
         );
         let _ = opsecmap::from_json(&text);
+        let full = text.replace(
+            "\"routes\"",
+            &format!(
+                r#""groups":[{{"name":"Bag","members":{ids:?}}}],"scenario":{{"available":{ids:?},"lost":[]}},"routes""#
+            ),
+        );
+        let _ = opsecmap::from_json(&full);
     }
 }
 

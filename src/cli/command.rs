@@ -17,9 +17,11 @@ pub(crate) const HELP: &[&str] = &[
     "resource <id> <label...>                        add a resource",
     "route <id> <target> <prereq,...> <label...>     add a route; all prerequisites are required",
     "coverage <id> <unknown|incomplete|complete>     set how completely the routes to <id> are documented",
+    "group <resource,...> <name...>                  note what is kept together, lost by one theft or fire",
     "evaluate <initial,...|-> <excluded,...|->       evaluate a scenario; - means none",
     "remove resource <id>                            remove a resource no route refers to",
     "remove route <id>                               remove a route",
+    "remove group <name...>                          remove a group; its resources stay",
     "list                                            print the map as commands",
     "save <path>                                     encrypt the map with a new password and write it to a file",
     "export <path>                                   write the map to a file as plain text, NOT ENCRYPTED",
@@ -57,6 +59,13 @@ pub(crate) enum Command {
         /// The new coverage.
         coverage: DocumentationCoverage,
     },
+    /// `group <resource,...> <name...>`
+    AddGroup {
+        /// Resources kept together.
+        members: Vec<ResourceId>,
+        /// Name of the group.
+        name: String,
+    },
     /// `evaluate <initial,...|-> <excluded,...|->`
     Evaluate {
         /// Resources available at the start.
@@ -73,6 +82,11 @@ pub(crate) enum Command {
     RemoveRoute {
         /// Route to remove.
         id: RouteId,
+    },
+    /// `remove group <name...>`
+    RemoveGroup {
+        /// Group to remove.
+        name: String,
     },
     /// `export <path>`: writes the map as plain, unencrypted JSON.
     Export {
@@ -108,7 +122,8 @@ pub(crate) enum ParseError {
     TooManyArguments,
     /// The coverage word is not `unknown`, `incomplete` or `complete`.
     InvalidCoverage(String),
-    /// `remove` was followed by something other than `resource` or `route`.
+    /// `remove` was followed by something other than `resource`, `route` or
+    /// `group`.
     InvalidRemoveKind(String),
     /// An ID contains a comma or is `-`, which the list syntax reserves.
     ReservedId(String),
@@ -131,7 +146,10 @@ impl fmt::Display for ParseError {
                 "invalid coverage \"{value}\"; expected unknown, incomplete or complete"
             ),
             Self::InvalidRemoveKind(kind) => {
-                write!(f, "cannot remove \"{kind}\"; expected resource or route")
+                write!(
+                    f,
+                    "cannot remove \"{kind}\"; expected resource, route or group"
+                )
             }
             Self::ReservedId(value) => write!(
                 f,
@@ -181,6 +199,11 @@ pub(crate) fn parse(line: &str) -> Result<Option<Command>, ParseError> {
             end(words)?;
             Command::SetCoverage { id, coverage }
         }
+        "group" => {
+            let members = id_list(next(&mut words, "resources")?)?;
+            let name = label(words)?;
+            Command::AddGroup { members, name }
+        }
         "evaluate" => {
             let initial = id_list(next(&mut words, "initial")?)?;
             let excluded = id_list(next(&mut words, "excluded")?)?;
@@ -188,7 +211,11 @@ pub(crate) fn parse(line: &str) -> Result<Option<Command>, ParseError> {
             Command::Evaluate { initial, excluded }
         }
         "remove" => {
-            let kind = next(&mut words, "resource or route")?;
+            let kind = next(&mut words, "resource, route or group")?;
+            if kind == "group" {
+                let name = label(words)?;
+                return Ok(Some(Command::RemoveGroup { name }));
+            }
             let id = next(&mut words, "id")?;
             let command = match kind {
                 "resource" => Command::RemoveResource {
@@ -437,7 +464,10 @@ mod tests {
             ("coverage email", "coverage"),
             ("evaluate", "initial"),
             ("evaluate -", "excluded"),
-            ("remove", "resource or route"),
+            ("remove", "resource, route or group"),
+            ("group", "resources"),
+            ("group phone", "label"),
+            ("remove group", "label"),
             ("remove route", "id"),
         ] {
             assert_eq!(

@@ -7,7 +7,7 @@ use std::fmt;
 
 use crate::model::resource::DocumentationCoverage;
 
-use super::{Resource, ResourceId, Route, RouteId};
+use super::{Group, Resource, ResourceId, Route, RouteId};
 
 /// A validated dependency map containing resources and their relationships.
 ///
@@ -19,6 +19,8 @@ pub struct DependencyMap {
     resources: Vec<Resource>,
     /// Access and recovery routes that link resources together.
     routes: Vec<Route>,
+    /// Resources kept together, lost by one event.
+    groups: Vec<Group>,
 }
 
 impl DependencyMap {
@@ -28,6 +30,7 @@ impl DependencyMap {
         Self {
             resources: Vec::new(),
             routes: Vec::new(),
+            groups: Vec::new(),
         }
     }
 
@@ -41,6 +44,12 @@ impl DependencyMap {
     #[must_use]
     pub fn routes(&self) -> &[Route] {
         &self.routes
+    }
+
+    /// Returns the groups of resources kept together, as a read-only slice.
+    #[must_use]
+    pub fn groups(&self) -> &[Group] {
+        &self.groups
     }
 
     /// Finds a resource by its stable identifier.
@@ -94,6 +103,36 @@ impl DependencyMap {
         Ok(())
     }
 
+    /// Inserts a group of resources kept together.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MapError::DuplicateGroup`] when a group with the same name
+    /// already exists, or [`MapError::UnknownGroupMember`] when a member is not
+    /// in the map. On error the map is unchanged.
+    pub fn insert_group(&mut self, group: Group) -> Result<(), MapError> {
+        if self.groups.iter().any(|g| g.name() == group.name()) {
+            return Err(MapError::DuplicateGroup(group.name().to_string()));
+        }
+        if let Some(unknown) = group.members().iter().find(|id| self.find(id).is_none()) {
+            return Err(MapError::UnknownGroupMember(unknown.clone()));
+        }
+        self.groups.push(group);
+        Ok(())
+    }
+
+    /// Removes the group called `name` and returns it. Its members stay.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MapError::GroupNotFound`] when no group has that name.
+    pub fn remove_group(&mut self, name: &str) -> Result<Group, MapError> {
+        let Some(position) = self.groups.iter().position(|group| group.name() == name) else {
+            return Err(MapError::GroupNotFound(name.to_string()));
+        };
+        Ok(self.groups.remove(position))
+    }
+
     /// Returns `true` when the map contains no resources.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -140,7 +179,8 @@ impl DependencyMap {
     ///
     /// A resource that any route uses, as target or prerequisite, is not
     /// removed: the route would refer to a resource that no longer exists.
-    /// Remove those routes first.
+    /// Remove those routes first. Its groups lose it, and a group that has
+    /// nothing else goes with it.
     ///
     /// # Errors
     ///
@@ -167,6 +207,7 @@ impl DependencyMap {
                 routes,
             });
         }
+        self.groups = self.groups.iter().filter_map(|g| g.without(id)).collect();
         Ok(self.resources.remove(position))
     }
 
@@ -214,6 +255,12 @@ pub enum MapError {
     UnknownRoutePrerequisite(ResourceId),
     /// The requested route does not exist.
     RouteNotFound(RouteId),
+    /// Another group already has the requested name.
+    DuplicateGroup(String),
+    /// A member of a group does not exist in the map.
+    UnknownGroupMember(ResourceId),
+    /// No group has the requested name.
+    GroupNotFound(String),
     /// The resource cannot be removed because routes still use it.
     ResourceInUse {
         /// The resource that was not removed.
@@ -237,6 +284,11 @@ impl fmt::Display for MapError {
                 write!(f, "route prerequisite \"{}\" does not exist", id.as_str())
             }
             Self::RouteNotFound(id) => write!(f, "route \"{}\" does not exist", id.as_str()),
+            Self::DuplicateGroup(name) => write!(f, "group \"{name}\" already exists"),
+            Self::UnknownGroupMember(id) => {
+                write!(f, "group member \"{}\" does not exist", id.as_str())
+            }
+            Self::GroupNotFound(name) => write!(f, "group \"{name}\" does not exist"),
             Self::ResourceInUse { resource, routes } => {
                 let routes: Vec<&str> = routes.iter().map(RouteId::as_str).collect();
                 write!(

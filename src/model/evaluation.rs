@@ -125,6 +125,13 @@ impl Evaluation {
         Ok(evaluation)
     }
 
+    /// Returns every access record in the order access was found: what a route
+    /// needs always comes before what it opens.
+    #[must_use]
+    pub fn evidence(&self) -> &[AccessEvidence] {
+        &self.evidence
+    }
+
     /// Returns the access evidence for `ri`, if the evaluation recorded any.
     #[must_use]
     pub fn evidence_for(&self, ri: &ResourceId) -> Option<&AccessEvidence> {

@@ -9,7 +9,7 @@ use std::fmt;
 use super::resource::ResourceId;
 
 /// Availability assumptions for one evaluation of a dependency map.
-#[derive(Debug)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scenario {
     /// Resources directly accessible before any route is evaluated.
     initially_available: Vec<ResourceId>,
@@ -54,6 +54,21 @@ impl Scenario {
             initially_available,
             excluded,
         })
+    }
+
+    /// The same scenario with all of `lost` lost too.
+    pub(super) fn losing(&self, lost: &[ResourceId]) -> Self {
+        let mut excluded = self.excluded.clone();
+        for id in lost {
+            if !excluded.contains(id) {
+                excluded.push(id.clone());
+            }
+        }
+        let kept = self.initially_available.iter();
+        Self {
+            initially_available: kept.filter(|id| !lost.contains(id)).cloned().collect(),
+            excluded,
+        }
     }
 
     /// Returns initially available IDs in their declared order.

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 onyks-os
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Map file format, version 1.
+//! Map file format, versions 1 and 2.
 //!
 //! The records below mirror the JSON file described in `docs/map-format.md`.
 //! They hold raw, unvalidated values: a [`DependencyMap`](crate::DependencyMap)
@@ -11,22 +11,25 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DependencyMap, DocumentationCoverage, MapError, Resource, ResourceError, ResourceId, Route,
-    RouteError, RouteId,
+    DependencyMap, DocumentationCoverage, EvaluationError, Group, GroupError, MapError, Resource,
+    ResourceError, ResourceId, Route, RouteError, RouteId, Scenario, ScenarioError,
 };
 
 /// Value of the `format` field that identifies an OpSecMap map file.
 const FORMAT: &str = "opsecmap-map";
-/// The only format version this build reads and writes.
-const VERSION: u32 = 1;
+/// The version of a file that holds resources and routes alone. A map without
+/// groups or a scenario is still written in it, so older builds can open it.
+const PLAIN: u32 = 1;
+/// The version that adds groups and a scenario.
+const FULL: u32 = 2;
 
-/// The whole map file: a header followed by resources and routes.
+/// A whole version 1 file: a header followed by resources and routes.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MapFile {
     /// Format name; always [`FORMAT`] in a valid file.
     format: String,
-    /// Format version; always [`VERSION`] in a valid file.
+    /// Format version; always [`PLAIN`] in a valid file.
     version: u32,
     /// Resources in map order.
     resources: Vec<ResourceRecord>,
@@ -34,7 +37,26 @@ struct MapFile {
     routes: Vec<RouteRecord>,
 }
 
-/// Copies a map into file records, keeping the map's order.
+/// A whole version 2 file: version 1 followed by groups and the scenario.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FullFile {
+    /// Format name; always [`FORMAT`] in a valid file.
+    format: String,
+    /// Format version; always [`FULL`] in a valid file.
+    version: u32,
+    /// Resources in map order.
+    resources: Vec<ResourceRecord>,
+    /// Routes in map order, after the resources they refer to.
+    routes: Vec<RouteRecord>,
+    /// Groups in map order.
+    groups: Vec<GroupRecord>,
+    /// The scenario the map was saved with; both its lists may be empty.
+    scenario: ScenarioRecord,
+}
+
+/// Copies a map into file records, keeping the map's order. The groups, which
+/// version 1 cannot hold, are left out.
 impl From<&DependencyMap> for MapFile {
     fn from(map: &DependencyMap) -> Self {
         let mut resources = Vec::new();
@@ -63,9 +85,41 @@ impl From<&DependencyMap> for MapFile {
         }
         Self {
             format: FORMAT.to_string(),
-            version: VERSION,
+            version: PLAIN,
             resources,
             routes,
+        }
+    }
+}
+
+/// Resource identifiers as the file holds them.
+fn id_records(ids: &[ResourceId]) -> Vec<String> {
+    ids.iter().map(|id| id.as_str().to_string()).collect()
+}
+
+/// Copies a map and a scenario into file records.
+impl From<(&DependencyMap, &Scenario)> for FullFile {
+    fn from((map, scenario): (&DependencyMap, &Scenario)) -> Self {
+        let MapFile {
+            format,
+            resources,
+            routes,
+            ..
+        } = MapFile::from(map);
+        let groups = map.groups().iter().map(|group| GroupRecord {
+            name: group.name().to_string(),
+            members: id_records(group.members()),
+        });
+        Self {
+            format,
+            version: FULL,
+            resources,
+            routes,
+            groups: groups.collect(),
+            scenario: ScenarioRecord {
+                available: id_records(scenario.initially_available()),
+                lost: id_records(scenario.excluded()),
+            },
         }
     }
 }
@@ -74,7 +128,7 @@ impl From<&DependencyMap> for MapFile {
 #[derive(Debug)]
 pub enum MapFileError {
     /// The JSON could not be produced or parsed, or does not match the
-    /// version 1 layout: a field is missing, unknown or of the wrong type.
+    /// layout of its version: a field is missing, unknown or of the wrong type.
     Json(serde_json::Error),
     /// The `format` field is not `"opsecmap-map"`: the file is not an OpSecMap map.
     NotAMapFile,
@@ -84,6 +138,12 @@ pub enum MapFileError {
     Resource(ResourceError),
     /// A route in the file has an invalid ID, label or prerequisite list.
     Route(RouteError),
+    /// A group in the file has an invalid name or member list.
+    Group(GroupError),
+    /// The file's scenario lists a resource twice.
+    Scenario(ScenarioError),
+    /// The file's scenario names a resource that is not in the file.
+    ScenarioResource(EvaluationError),
     /// The file's resources and routes do not form a valid map, for example
     /// because of a duplicate ID or a reference to a missing resource.
     Map(MapError),
@@ -97,10 +157,13 @@ impl fmt::Display for MapFileError {
             Self::NotAMapFile => write!(f, "not an OpSecMap map file"),
             Self::UnsupportedVersion(version) => write!(
                 f,
-                "unsupported map file version {version} (this build reads version {VERSION})"
+                "unsupported map file version {version} (this build reads versions {PLAIN} and {FULL})"
             ),
             Self::Resource(e) => write!(f, "invalid resource in map file: {e}"),
             Self::Route(e) => write!(f, "invalid route in map file: {e}"),
+            Self::Group(e) => write!(f, "invalid group in map file: {e}"),
+            Self::Scenario(e) => write!(f, "invalid scenario in map file: {e}"),
+            Self::ScenarioResource(e) => write!(f, "invalid scenario in map file: {e}"),
             Self::Map(e) => write!(f, "inconsistent map file: {e}"),
         }
     }
@@ -119,6 +182,20 @@ impl From<ResourceError> for MapFileError {
 impl From<RouteError> for MapFileError {
     fn from(error: RouteError) -> Self {
         Self::Route(error)
+    }
+}
+
+/// Lets `?` turn a group error into [`MapFileError::Group`].
+impl From<GroupError> for MapFileError {
+    fn from(error: GroupError) -> Self {
+        Self::Group(error)
+    }
+}
+
+/// Lets `?` turn a scenario error into [`MapFileError::Scenario`].
+impl From<ScenarioError> for MapFileError {
+    fn from(error: ScenarioError) -> Self {
+        Self::Scenario(error)
     }
 }
 
@@ -153,6 +230,26 @@ struct RouteRecord {
     target: String,
     /// Identifiers of the resources all required to use the route.
     prerequisites: Vec<String>,
+}
+
+/// Resources kept together, as stored in the file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupRecord {
+    /// Name of the group, not yet validated.
+    name: String,
+    /// Identifiers of the resources in it.
+    members: Vec<String>,
+}
+
+/// The scenario as stored in the file.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ScenarioRecord {
+    /// Identifiers of the resources available at the start.
+    available: Vec<String>,
+    /// Identifiers of the resources that are lost.
+    lost: Vec<String>,
 }
 
 /// Documentation coverage as written in the file, in lowercase.
@@ -197,7 +294,7 @@ impl From<CoverageRecord> for DocumentationCoverage {
 struct FileHeader {
     /// Format name, compared with [`FORMAT`].
     format: String,
-    /// Format version, compared with [`VERSION`].
+    /// Format version, compared with [`PLAIN`] and [`FULL`].
     version: u32,
 }
 
@@ -233,9 +330,56 @@ impl TryFrom<MapFile> for DependencyMap {
     }
 }
 
-/// Writes `map` as indented JSON in format version 1.
+/// Validates identifiers read from the file.
+fn resource_ids(records: Vec<String>) -> Result<Vec<ResourceId>, ResourceError> {
+    records.into_iter().map(ResourceId::new).collect()
+}
+
+/// Validates a version 2 file: the map as in version 1, then its groups, then
+/// the scenario, which may only name resources of the map.
+impl TryFrom<FullFile> for (DependencyMap, Scenario) {
+    type Error = MapFileError;
+
+    fn try_from(file: FullFile) -> Result<Self, Self::Error> {
+        let mut map = DependencyMap::try_from(MapFile {
+            format: file.format,
+            version: file.version,
+            resources: file.resources,
+            routes: file.routes,
+        })?;
+        for record in file.groups {
+            map.insert_group(Group::new(record.name, resource_ids(record.members)?)?)?;
+        }
+        let available = resource_ids(file.scenario.available)?;
+        let scenario = Scenario::new(available, resource_ids(file.scenario.lost)?)?;
+        let unknown = |ids: &[ResourceId]| ids.iter().find(|id| map.find(id).is_none()).cloned();
+        if let Some(id) = unknown(scenario.initially_available()) {
+            let error = EvaluationError::UnknownInitialResource(id);
+            return Err(MapFileError::ScenarioResource(error));
+        }
+        if let Some(id) = unknown(scenario.excluded()) {
+            let error = EvaluationError::UnknownExcludedResource(id);
+            return Err(MapFileError::ScenarioResource(error));
+        }
+        Ok((map, scenario))
+    }
+}
+
+/// Writes `map` as indented JSON, without a scenario. See
+/// [`to_json_with_scenario`].
 ///
-/// The same map always produces the same string, in map order.
+/// # Errors
+///
+/// Returns [`MapFileError::Json`] if serialization fails.
+pub fn to_json(map: &DependencyMap) -> Result<String, MapFileError> {
+    to_json_with_scenario(map, &Scenario::default())
+}
+
+/// Writes `map` and `scenario` as indented JSON.
+///
+/// A map without groups and an empty scenario are written in format version 1,
+/// which older builds read too; anything else in version 2. The same map and
+/// scenario always produce the same string, in map order.
 ///
 /// The text is written into a buffer of exactly its final size, measured
 /// first, so the buffer never grows: growing would copy the map into a new
@@ -245,12 +389,23 @@ impl TryFrom<MapFile> for DependencyMap {
 /// # Errors
 ///
 /// Returns [`MapFileError::Json`] if serialization fails.
-pub fn to_json(map: &DependencyMap) -> Result<String, MapFileError> {
-    let file = MapFile::from(map);
+pub fn to_json_with_scenario(
+    map: &DependencyMap,
+    scenario: &Scenario,
+) -> Result<String, MapFileError> {
+    if map.groups().is_empty() && *scenario == Scenario::default() {
+        write_exact(&MapFile::from(map))
+    } else {
+        write_exact(&FullFile::from((map, scenario)))
+    }
+}
+
+/// Writes `file` into a buffer of its exact size.
+fn write_exact(file: &impl Serialize) -> Result<String, MapFileError> {
     let mut length = Length(0);
-    serde_json::to_writer_pretty(&mut length, &file).map_err(MapFileError::Json)?;
+    serde_json::to_writer_pretty(&mut length, file).map_err(MapFileError::Json)?;
     let mut bytes = Vec::with_capacity(length.0);
-    serde_json::to_writer_pretty(&mut bytes, &file).map_err(MapFileError::Json)?;
+    serde_json::to_writer_pretty(&mut bytes, file).map_err(MapFileError::Json)?;
     debug_assert_eq!(bytes.len(), bytes.capacity(), "the buffer never grew");
     // serde_json writes valid UTF-8; the conversion keeps the same buffer.
     String::from_utf8(bytes).map_err(|_| MapFileError::NotAMapFile)
@@ -270,7 +425,18 @@ impl std::io::Write for Length {
     }
 }
 
-/// Reads a map from JSON in format version 1.
+/// Reads a map from JSON and drops the scenario it was saved with. See
+/// [`from_json_with_scenario`].
+///
+/// # Errors
+///
+/// The same as [`from_json_with_scenario`].
+pub fn from_json(text: &str) -> Result<DependencyMap, MapFileError> {
+    from_json_with_scenario(text).map(|(map, _)| map)
+}
+
+/// Reads a map and its scenario from JSON in format version 1 or 2. The
+/// scenario of a version 1 file is empty.
 ///
 /// The header is checked first, so a file from another version is reported as
 /// [`MapFileError::UnsupportedVersion`] rather than as a JSON error.
@@ -278,21 +444,30 @@ impl std::io::Write for Length {
 /// # Errors
 ///
 /// - [`MapFileError::Json`] if `text` is not valid JSON or does not match the
-///   version 1 layout.
+///   layout of its version.
 /// - [`MapFileError::NotAMapFile`] if the `format` field is wrong.
-/// - [`MapFileError::UnsupportedVersion`] if the version is not 1.
-/// - [`MapFileError::Resource`], [`MapFileError::Route`] or [`MapFileError::Map`]
-///   if the content breaks a rule of the map model.
-pub fn from_json(text: &str) -> Result<DependencyMap, MapFileError> {
+/// - [`MapFileError::UnsupportedVersion`] if the version is not 1 or 2.
+/// - [`MapFileError::Resource`], [`MapFileError::Route`],
+///   [`MapFileError::Group`] or [`MapFileError::Map`] if the content breaks a
+///   rule of the map model.
+/// - [`MapFileError::Scenario`] or [`MapFileError::ScenarioResource`] if the
+///   scenario contradicts itself or the map.
+pub fn from_json_with_scenario(text: &str) -> Result<(DependencyMap, Scenario), MapFileError> {
     let header: FileHeader = serde_json::from_str(text).map_err(MapFileError::Json)?;
     if header.format != FORMAT {
         return Err(MapFileError::NotAMapFile);
     }
-    if header.version != VERSION {
-        return Err(MapFileError::UnsupportedVersion(header.version));
+    match header.version {
+        PLAIN => {
+            let file: MapFile = serde_json::from_str(text).map_err(MapFileError::Json)?;
+            Ok((DependencyMap::try_from(file)?, Scenario::default()))
+        }
+        FULL => {
+            let file: FullFile = serde_json::from_str(text).map_err(MapFileError::Json)?;
+            file.try_into()
+        }
+        other => Err(MapFileError::UnsupportedVersion(other)),
     }
-    let file: MapFile = serde_json::from_str(text).map_err(MapFileError::Json)?;
-    DependencyMap::try_from(file)
 }
 
 #[cfg(test)]

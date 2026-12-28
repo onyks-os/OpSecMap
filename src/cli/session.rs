@@ -6,10 +6,10 @@
 use std::fmt;
 
 use opsecmap::{
-    check_writable, decrypt, encrypt, from_json, into_text, is_encrypted, read_map_file, to_json,
-    write_map_file, CryptoError, DependencyMap, DocumentationCoverage, Evaluation, EvaluationError,
-    MapError, MapFileError, Resource, ResourceError, ResourceId, Route, RouteError, Scenario,
-    ScenarioError, StorageError,
+    check_writable, decrypt, encrypt, from_json_with_scenario, into_text, is_encrypted,
+    read_map_file, to_json_with_scenario, write_map_file, CryptoError, DependencyMap,
+    DocumentationCoverage, Evaluation, EvaluationError, Group, GroupError, MapError, MapFileError,
+    Resource, ResourceError, ResourceId, Route, RouteError, Scenario, ScenarioError, StorageError,
 };
 use zeroize::Zeroizing;
 
@@ -23,6 +23,9 @@ use super::render;
 pub(crate) struct Session {
     /// The map every command reads or changes.
     map: DependencyMap,
+    /// The scenario of the file that was opened, kept to save it again: the
+    /// desktop app writes it, and `evaluate` takes its own.
+    scenario: Scenario,
 }
 
 /// An error raised while executing a command.
@@ -35,6 +38,8 @@ pub(crate) enum SessionError {
     Resource(ResourceError),
     /// A route could not be constructed.
     Route(RouteError),
+    /// A group could not be constructed.
+    Group(GroupError),
     /// The map rejected an insertion, update or removal.
     Map(MapError),
     /// The scenario is inconsistent.
@@ -56,6 +61,7 @@ impl fmt::Display for SessionError {
         match self {
             Self::Resource(e) => write!(f, "{e}"),
             Self::Route(e) => write!(f, "{e}"),
+            Self::Group(e) => write!(f, "{e}"),
             Self::Map(e) => write!(f, "{e}"),
             Self::Scenario(e) => write!(f, "{e}"),
             Self::Evaluation(e) => write!(f, "{e}"),
@@ -76,6 +82,12 @@ impl From<ResourceError> for SessionError {
 impl From<RouteError> for SessionError {
     fn from(e: RouteError) -> Self {
         Self::Route(e)
+    }
+}
+
+impl From<GroupError> for SessionError {
+    fn from(e: GroupError) -> Self {
+        Self::Group(e)
     }
 }
 
@@ -157,8 +169,21 @@ impl Session {
                 lines.extend(render::scenario_report(&self.map, &evaluation, &scenario));
                 Ok(lines)
             }
+            Command::AddGroup { members, name } => {
+                self.map.insert_group(Group::new(name, members)?)?;
+                Ok(Vec::new())
+            }
+            Command::RemoveGroup { name } => {
+                self.map.remove_group(&name)?;
+                Ok(Vec::new())
+            }
             Command::RemoveResource { id } => {
                 self.map.remove_resource(&id)?;
+                let kept = |ids: &[ResourceId]| ids.iter().filter(|i| **i != id).cloned().collect();
+                self.scenario = Scenario::new(
+                    kept(self.scenario.initially_available()),
+                    kept(self.scenario.excluded()),
+                )?;
                 Ok(Vec::new())
             }
             Command::RemoveRoute { id } => {
@@ -166,7 +191,7 @@ impl Session {
                 Ok(Vec::new())
             }
             Command::Export { path } => {
-                let text = to_json(&self.map)?;
+                let text = to_json_with_scenario(&self.map, &self.scenario)?;
                 write_map_file(&path, text.as_bytes())?;
                 Ok(vec![format!(
                     "exported {} resources and {} routes to {} (plain text, NOT ENCRYPTED)",
@@ -176,7 +201,7 @@ impl Session {
                 )])
             }
             Command::Save { path } => {
-                let text = Zeroizing::new(to_json(&self.map)?);
+                let text = Zeroizing::new(to_json_with_scenario(&self.map, &self.scenario)?);
                 // A destination that cannot be written fails before the password is typed.
                 check_writable(&path)?;
                 let new_password = read_new_password()?;
@@ -199,8 +224,7 @@ impl Session {
                     Zeroizing::new(file)
                 };
                 let plaintext = into_text(&pt)?;
-                let map = from_json(plaintext)?;
-                self.map = map;
+                (self.map, self.scenario) = from_json_with_scenario(plaintext)?;
                 Ok(vec![format!(
                     "opened {} resources and {} routes from {} ({})",
                     self.map.resources().len(),
@@ -216,7 +240,7 @@ impl Session {
     }
 
     /// Prints the map as commands that rebuild it: resources, then coverage
-    /// other than `Unknown`, then routes, each in map order.
+    /// other than `Unknown`, then routes, then groups, each in map order.
     fn list(&self) -> Vec<String> {
         let resources = self.map.resources();
         let mut lines: Vec<String> = resources
@@ -249,6 +273,10 @@ impl Session {
                 route.label()
             )
         }));
+        lines.extend(self.map.groups().iter().map(|group| {
+            let members: Vec<&str> = group.members().iter().map(ResourceId::as_str).collect();
+            format!("group {} {}", members.join(","), group.name())
+        }));
         lines
     }
 }
@@ -258,7 +286,7 @@ impl Session {
 mod tests {
     use super::{Session, SessionError};
     use crate::cli::command::parse;
-    use opsecmap::MapError;
+    use opsecmap::{MapError, ResourceId, Scenario};
 
     /// Parses and executes each line, failing the test on any error.
     fn run(session: &mut Session, lines: &[&str]) -> Vec<String> {
@@ -396,5 +424,51 @@ mod tests {
         assert!(!listed.iter().any(|line| line.contains("phone ")));
         assert!(listed
             .contains(&"route email-recovery email recovery-sheet Email recovery".to_string()));
+    }
+
+    #[test]
+    fn groups_are_listed_as_commands_and_removed_by_name() {
+        let mut session = Session::default();
+        run(&mut session, EXAMPLE);
+        let line = "group phone,recovery-sheet Travel bag";
+        run(&mut session, &[line]);
+        assert_eq!(
+            run(&mut session, &["list"]).last().map(String::as_str),
+            Some(line)
+        );
+        assert!(execute(&mut session, line).is_err(), "the name is taken");
+
+        run(&mut session, &["remove group Travel bag"]);
+        assert!(matches!(
+            execute(&mut session, "remove group Travel bag"),
+            Err(SessionError::Map(MapError::GroupNotFound(name))) if name == "Travel bag"
+        ));
+    }
+
+    #[test]
+    fn the_scenario_of_an_opened_file_is_written_again() {
+        let dir = std::env::temp_dir().join(format!("opsecmap-session-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temporary folder");
+        let path = dir.join("map.json");
+        let mut session = Session::default();
+        run(&mut session, EXAMPLE);
+        let id = |name: &str| ResourceId::new(name.to_string()).expect("valid");
+        session.scenario =
+            Scenario::new(vec![id("recovery-sheet")], vec![id("phone")]).expect("valid scenario");
+        let export = format!("export {}", path.display());
+        run(&mut session, &[&export]);
+
+        let mut opened = Session::default();
+        run(&mut opened, &[&format!("open {}", path.display())]);
+        assert_eq!(opened.scenario, session.scenario);
+
+        // A removed resource leaves the scenario too, so the file stays valid.
+        run(
+            &mut opened,
+            &["remove route email-login", "remove resource phone", &export],
+        );
+        run(&mut opened, &[&format!("open {}", path.display())]);
+        assert_eq!(opened.scenario.excluded(), []);
+        std::fs::remove_dir_all(&dir).expect("remove the temporary folder");
     }
 }

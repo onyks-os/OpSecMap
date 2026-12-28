@@ -8,11 +8,16 @@ use std::collections::HashMap;
 use super::evaluation::{BlockedRoute, EvaluationError};
 use super::map::DependencyMap;
 use super::resource::{Resource, ResourceId};
+use super::route::RouteId;
 use super::scenario::Scenario;
 
 /// A resource, and the others that stop being accessible with it, in map
 /// order.
 pub type Loss = (ResourceId, Vec<ResourceId>);
+
+/// The name of a group, and the resources outside it that stop being
+/// accessible with it, in map order.
+pub type GroupLoss = (String, Vec<ResourceId>);
 
 /// The resources that are accessible in `scenario` and would not be if `lost`
 /// were lost too, in map order. `lost` itself is not listed.
@@ -28,9 +33,9 @@ pub fn lost_with(
 ) -> Result<Vec<ResourceId>, EvaluationError> {
     let graph = Graph::new(map);
     let (start, excluded) = graph.scenario(scenario)?;
-    let lost = graph.index[graph.known(lost, EvaluationError::UnknownExcludedResource)?];
-    let before = graph.reach(&start, &excluded, None);
-    Ok(graph.lost(&start, &excluded, &before, lost))
+    let lost = graph.lost_indices(std::slice::from_ref(lost))?;
+    let before = graph.reach(&start, &excluded, &[]);
+    Ok(graph.lost(&start, &excluded, &before, &lost))
 }
 
 /// For each resource available at the start of `scenario`, in map order, what
@@ -43,14 +48,40 @@ pub fn lost_with(
 pub fn losses(map: &DependencyMap, scenario: &Scenario) -> Result<Vec<Loss>, EvaluationError> {
     let graph = Graph::new(map);
     let (start, excluded) = graph.scenario(scenario)?;
-    let before = graph.reach(&start, &excluded, None);
+    let before = graph.reach(&start, &excluded, &[]);
     Ok((0..start.len())
         .filter(|&resource| start[resource])
         .map(|resource| {
             let id = map.resources()[resource].id().clone();
-            (id, graph.lost(&start, &excluded, &before, resource))
+            (id, graph.lost(&start, &excluded, &before, &[resource]))
         })
         .collect())
+}
+
+/// For each [`Group`](super::group::Group) of the map that still has something
+/// accessible in `scenario`, in map order, what else stops being accessible if
+/// one event takes all of it.
+///
+/// # Errors
+///
+/// Returns an [`EvaluationError`] when the scenario names a resource that is
+/// not in the map.
+pub fn group_losses(
+    map: &DependencyMap,
+    scenario: &Scenario,
+) -> Result<Vec<GroupLoss>, EvaluationError> {
+    let graph = Graph::new(map);
+    let (start, excluded) = graph.scenario(scenario)?;
+    let before = graph.reach(&start, &excluded, &[]);
+    let mut found = Vec::new();
+    for group in map.groups() {
+        let members = graph.lost_indices(group.members())?;
+        if members.iter().any(|&member| before[member]) {
+            let lost = graph.lost(&start, &excluded, &before, &members);
+            found.push((group.name().to_string(), lost));
+        }
+    }
+    Ok(found)
 }
 
 /// The routes that go in a circle, in map order: each needs something that,
@@ -86,8 +117,8 @@ pub fn circular_routes(map: &DependencyMap) -> Vec<BlockedRoute> {
             continue;
         }
         start[target] = true;
-        let with = graph.reach(&start, &none, None);
-        let without = graph.reach(&start, &none, Some(target));
+        let with = graph.reach(&start, &none, &[]);
+        let without = graph.reach(&start, &none, &[target]);
         start[target] = false;
         for &route in routes {
             let needs = &graph.routes[route].needs;
@@ -116,7 +147,7 @@ struct Step {
 /// The map in numbers, to follow its routes many times: these questions ask
 /// what is accessible once per resource. The rule is that of
 /// [`Evaluation`](super::evaluation::Evaluation), and the tests compare them.
-struct Graph<'a> {
+pub(super) struct Graph<'a> {
     map: &'a DependencyMap,
     index: HashMap<&'a ResourceId, usize>,
     routes: Vec<Step>,
@@ -125,7 +156,7 @@ struct Graph<'a> {
 }
 
 impl<'a> Graph<'a> {
-    fn new(map: &'a DependencyMap) -> Self {
+    pub(super) fn new(map: &'a DependencyMap) -> Self {
         let ids = map.resources().iter().map(Resource::id);
         let index: HashMap<&ResourceId, usize> = ids.enumerate().map(|(i, id)| (id, i)).collect();
         let mut needed_by = vec![Vec::new(); index.len()];
@@ -148,7 +179,7 @@ impl<'a> Graph<'a> {
         }
     }
 
-    fn id(&self, resource: usize) -> &'a ResourceId {
+    pub(super) fn id(&self, resource: usize) -> &'a ResourceId {
         self.map.resources()[resource].id()
     }
 
@@ -166,7 +197,10 @@ impl<'a> Graph<'a> {
     }
 
     /// Whether each resource is available at the start, and excluded.
-    fn scenario(&self, scenario: &Scenario) -> Result<(Vec<bool>, Vec<bool>), EvaluationError> {
+    pub(super) fn scenario(
+        &self,
+        scenario: &Scenario,
+    ) -> Result<(Vec<bool>, Vec<bool>), EvaluationError> {
         let mut start = vec![false; self.index.len()];
         let mut excluded = start.clone();
         for id in scenario.initially_available() {
@@ -178,11 +212,43 @@ impl<'a> Graph<'a> {
         Ok((start, excluded))
     }
 
+    /// The indices of the resources in `lost`.
+    pub(super) fn lost_indices(&self, lost: &[ResourceId]) -> Result<Vec<usize>, EvaluationError> {
+        lost.iter()
+            .map(|id| Ok(self.index[self.known(id, EvaluationError::UnknownExcludedResource)?]))
+            .collect()
+    }
+
+    /// The routes to `target` that need only what is `accessible`, in map order.
+    pub(super) fn open_routes_to<'s>(
+        &'s self,
+        target: &ResourceId,
+        accessible: &'s [bool],
+    ) -> impl Iterator<Item = &'a RouteId> + 's {
+        let target = self.index.get(target).copied();
+        let routes = self.routes.iter().zip(self.map.routes());
+        routes
+            .filter(move |(step, _)| Some(step.target) == target)
+            .filter(|(step, _)| step.needs.iter().all(|&need| accessible[need]))
+            .map(|(_, route)| route.id())
+    }
+
+    /// Whether each resource has a route that could be taken with what was
+    /// accessible `before`, and cannot with what is `left`.
+    pub(super) fn targets_closed(&self, before: &[bool], left: &[bool]) -> Vec<bool> {
+        let mut closed = vec![false; before.len()];
+        for step in &self.routes {
+            let open = |accessible: &[bool]| step.needs.iter().all(|&need| accessible[need]);
+            closed[step.target] |= open(before) && !open(left);
+        }
+        closed
+    }
+
     /// Whether each resource is accessible from `start`, with `lost` excluded
     /// too. Each route waits for its prerequisites and is taken once, when the
     /// last one arrives.
-    fn reach(&self, start: &[bool], excluded: &[bool], lost: Option<usize>) -> Vec<bool> {
-        let shut = |resource: usize| excluded[resource] || lost == Some(resource);
+    pub(super) fn reach(&self, start: &[bool], excluded: &[bool], lost: &[usize]) -> Vec<bool> {
+        let shut = |resource: usize| excluded[resource] || lost.contains(&resource);
         let mut accessible = vec![false; start.len()];
         let mut waiting: Vec<usize> = self.routes.iter().map(|route| route.needs.len()).collect();
         let mut next: Vec<usize> = (0..start.len()).filter(|&r| start[r] && !shut(r)).collect();
@@ -208,11 +274,11 @@ impl<'a> Graph<'a> {
         start: &[bool],
         excluded: &[bool],
         before: &[bool],
-        lost: usize,
+        lost: &[usize],
     ) -> Vec<ResourceId> {
-        let after = self.reach(start, excluded, Some(lost));
+        let after = self.reach(start, excluded, lost);
         (0..before.len())
-            .filter(|&r| r != lost && before[r] && !after[r])
+            .filter(|&r| !lost.contains(&r) && before[r] && !after[r])
             .map(|r| self.id(r).clone())
             .collect()
     }
@@ -239,12 +305,9 @@ impl<'a> Graph<'a> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-    use crate::model::{create_resource, Evaluation, Route, RouteId};
+    use crate::model::random::{accessible, any_routes, id, map_of, with_role, NAMES};
+    use crate::model::{create_resource, Route, RouteId};
     use proptest::prelude::*;
-
-    fn id(value: &str) -> ResourceId {
-        ResourceId::new(value.to_string()).expect("valid ID")
-    }
 
     /// Builds a map from resource IDs and `(route, target, prerequisites)`.
     fn map(resources: &[&str], routes: &[(&str, &str, &[&str])]) -> DependencyMap {
@@ -372,50 +435,6 @@ mod tests {
         assert_eq!(circular_routes(&DependencyMap::new()), []);
     }
 
-    const NAMES: [&str; 7] = ["r0", "r1", "r2", "r3", "r4", "r5", "r6"];
-
-    /// The target and the prerequisites of up to 12 routes between 7
-    /// resources, cycles included.
-    fn any_routes() -> impl Strategy<Value = Vec<(usize, std::collections::BTreeSet<usize>)>> {
-        let needs = proptest::collection::btree_set(0..NAMES.len(), 1..=3);
-        proptest::collection::vec((0..NAMES.len(), needs), 0..12)
-    }
-
-    /// The map of `routes`, named p0, p1…, without those `skipped`.
-    fn map_of(
-        routes: &[(usize, std::collections::BTreeSet<usize>)],
-        skipped: &[String],
-    ) -> DependencyMap {
-        let mut result = map(&NAMES, &[]);
-        for (i, (target, needs)) in routes.iter().enumerate() {
-            let name = format!("p{i}");
-            if skipped.contains(&name) {
-                continue;
-            }
-            let route = Route::new(
-                RouteId::new(name).expect("valid ID"),
-                "Test".to_string(),
-                id(NAMES[*target]),
-                needs.iter().map(|&n| id(NAMES[n])).collect(),
-            );
-            result.insert_route(route.expect("valid")).expect("fits");
-        }
-        result
-    }
-
-    fn accessible(
-        map: &DependencyMap,
-        initial: &[ResourceId],
-        excluded: &[ResourceId],
-    ) -> Vec<bool> {
-        let scenario = Scenario::new(initial.to_vec(), excluded.to_vec()).expect("valid scenario");
-        let evaluation = Evaluation::evaluate(map, &scenario).expect("known IDs");
-        NAMES
-            .iter()
-            .map(|n| evaluation.is_accessible(&id(n)))
-            .collect()
-    }
-
     proptest! {
         /// Taking the circular routes away never costs access to anything, in
         /// any scenario that starts from resources without routes.
@@ -442,10 +461,7 @@ mod tests {
             roles in proptest::collection::vec(0..3_u8, NAMES.len()),
         ) {
             let map = map_of(&routes, &[]);
-            let with_role = |role| -> Vec<ResourceId> {
-                (0..NAMES.len()).filter(|&i| roles[i] == role).map(|i| id(NAMES[i])).collect()
-            };
-            let (initial, excluded) = (with_role(1), with_role(2));
+            let (initial, excluded) = (with_role(&roles, 1), with_role(&roles, 2));
             let scenario = Scenario::new(initial.clone(), excluded.clone()).expect("valid");
             let before = accessible(&map, &initial, &excluded);
             let mut all = Vec::new();

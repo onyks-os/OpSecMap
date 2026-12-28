@@ -327,7 +327,7 @@ fn failed_open_leaves_the_previous_map() {
     fs::write(&invalid, "{ not json").expect("fixture must be written");
     fs::write(
         &future,
-        r#"{"format": "opsecmap-map", "version": 2, "resources": [], "routes": []}"#,
+        r#"{"format": "opsecmap-map", "version": 3, "resources": [], "routes": []}"#,
     )
     .expect("fixture must be written");
 
@@ -346,7 +346,7 @@ fn failed_open_leaves_the_previous_map() {
     assert!(errors[1].starts_with("error (line 3): invalid map file: "));
     assert_eq!(
         errors[2],
-        "error (line 4): unsupported map file version 2 (this build reads version 1)"
+        "error (line 4): unsupported map file version 3 (this build reads versions 1 and 2)"
     );
     assert_eq!(stdout(&output), "resource phone Test phone\n");
 }
