@@ -38,6 +38,19 @@ pub struct Edge {
     /// The edge closes a cycle, so the layout places `to` before `from`; a
     /// frontend draws it pointing back up, still from `from` to `to`.
     pub reversed: bool,
+    /// The places kept free for the edge in the layers between its two ends,
+    /// in order from `from` to `to`, so it can be drawn around the nodes
+    /// there. Empty when the ends are in adjacent layers.
+    pub via: Vec<Waypoint>,
+}
+
+/// A place in a layer that an edge passes through; see [`Edge::via`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waypoint {
+    /// The row, as for a node.
+    pub layer: usize,
+    /// The column, in the same count as the nodes of the layer.
+    pub position: usize,
 }
 
 /// A node with its place in the layout: a row and a column, counted from 0.
@@ -47,14 +60,15 @@ pub struct PlacedNode {
     pub node: Node,
     /// The row: every edge that is not reversed goes to a higher layer.
     pub layer: usize,
-    /// The column within the layer, from 0 with no gaps.
+    /// The column within the layer. The nodes and the [`Waypoint`]s of a
+    /// layer together take the columns from 0 with no gaps.
     pub position: usize,
 }
 
 /// The layout of a whole map, as computed by [`layout`].
 ///
-/// Every node of the map appears once, and no two nodes share a layer and a
-/// position.
+/// Every node of the map appears once, and no two nodes or waypoints share a
+/// layer and a position.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     /// Every node of the map, in map order.
@@ -89,6 +103,7 @@ fn edges(map: &DependencyMap) -> Vec<Edge> {
                 from,
                 to: to.clone(),
                 reversed: false,
+                via: Vec::new(),
             };
             edges.push(edge);
         }
@@ -96,87 +111,11 @@ fn edges(map: &DependencyMap) -> Vec<Edge> {
             from: Node::Route(r.id().clone()),
             to: Node::Resource(r.target().clone()),
             reversed: false,
+            via: Vec::new(),
         };
         edges.push(edge);
     }
     edges
-}
-
-/// Orders the nodes so that every edge goes forward, reversing the edges that
-/// close a cycle.
-///
-/// Kahn's algorithm: a node enters the queue once no edge comes into it from a
-/// node still waiting. When the queue empties before every node is placed, the
-/// rest are on cycles: the first of them in `nodes` order is freed by
-/// reversing its incoming edges from waiting nodes. A reversed edge counts as
-/// going from `to` to `from`. Choosing in `nodes` order makes the result the
-/// same on every run for the same map.
-///
-/// Each placed node scans every edge, so the cost is nodes × edges: well
-/// within a map file's 1 MiB limit.
-fn topological_order(nodes: &[Node], edges: &mut [Edge]) -> Vec<Node> {
-    // Incoming edges from nodes not yet placed. Keys borrow from `nodes`, not
-    // `edges`, so the edges can be reversed while the counts are alive.
-    let mut count = HashMap::<&Node, usize>::new();
-    for node in nodes {
-        count.insert(node, 0);
-    }
-    for edge in edges.iter() {
-        if let Some(c) = count.get_mut(&edge.to) {
-            *c += 1;
-        }
-    }
-    let mut queue = VecDeque::new();
-    for node in nodes {
-        if count[node] == 0 {
-            queue.push_back(node);
-        }
-    }
-    let mut result = Vec::new();
-    loop {
-        while let Some(node) = queue.pop_front() {
-            result.push(node.clone());
-            for edge in edges.iter() {
-                let (start, arrival) = if edge.reversed {
-                    (&edge.to, &edge.from)
-                } else {
-                    (&edge.from, &edge.to)
-                };
-                if start != node {
-                    continue;
-                }
-                if let Some((&key, _)) = count.get_key_value(arrival) {
-                    if let Some(c) = count.get_mut(key) {
-                        *c -= 1;
-                        if *c == 0 {
-                            queue.push_back(key);
-                        }
-                    }
-                }
-            }
-        }
-        if result.len() == nodes.len() {
-            break;
-        }
-        // Every node still waiting is on a cycle, or after one: a count of 0
-        // now means already placed.
-        if let Some(n) = nodes.iter().find(|n| count[*n] > 0) {
-            for edge in edges.iter_mut() {
-                if edge.reversed || edge.to != *n || count[&edge.from] == 0 {
-                    continue;
-                }
-                edge.reversed = true;
-                if let Some(c) = count.get_mut(n) {
-                    *c -= 1;
-                }
-                if let Some(c) = count.get_mut(&edge.from) {
-                    *c += 1;
-                }
-            }
-            queue.push_back(n);
-        }
-    }
-    result
 }
 
 impl Layout {
@@ -205,198 +144,327 @@ impl Layout {
     }
 }
 
+/// More places for edges than this, and the layout keeps none: the edges then
+/// go straight from end to end. Only a map made to be hostile gets here; the
+/// largest map a file can hold could otherwise ask for gigabytes.
+const MAX_WAYPOINTS: usize = 50_000;
+
+/// The graph in numbers: a node or an edge is its index in the lists of
+/// [`nodes`] and [`edges`], so following an edge compares no text.
+struct Graph {
+    /// The `from` and `to` of each edge.
+    ends: Vec<(usize, usize)>,
+    /// Whether each edge closes a cycle and is taken from `to` to `from`.
+    reversed: Vec<bool>,
+    /// The edges that touch each node, in edge order.
+    touching: Vec<Vec<usize>>,
+}
+
+impl Graph {
+    fn new(nodes: &[Node], edges: &[Edge]) -> Self {
+        let index: HashMap<&Node, usize> = nodes.iter().enumerate().map(|(i, n)| (n, i)).collect();
+        let ends: Vec<(usize, usize)> = edges
+            .iter()
+            .map(|edge| (index[&edge.from], index[&edge.to]))
+            .collect();
+        let mut touching = vec![Vec::new(); nodes.len()];
+        for (edge, &(from, to)) in ends.iter().enumerate() {
+            touching[from].push(edge);
+            touching[to].push(edge);
+        }
+        Graph {
+            reversed: vec![false; ends.len()],
+            ends,
+            touching,
+        }
+    }
+
+    /// The upper and the lower end of `edge`.
+    fn downward(&self, edge: usize) -> (usize, usize) {
+        let (from, to) = self.ends[edge];
+        if self.reversed[edge] {
+            (to, from)
+        } else {
+            (from, to)
+        }
+    }
+
+    /// Orders the nodes so that every edge goes forward, reversing the edges
+    /// that close a cycle.
+    ///
+    /// Kahn's algorithm: a node enters the queue once no edge comes into it
+    /// from a node still waiting. When the queue empties before every node is
+    /// placed, the rest are on cycles, or after one: the first of them in map
+    /// order is freed by reversing its incoming edges from waiting nodes.
+    /// Choosing in map order makes the result the same on every run for the
+    /// same map.
+    fn topological_order(&mut self) -> Vec<usize> {
+        // Incoming edges from nodes not yet placed.
+        let mut count = vec![0_usize; self.touching.len()];
+        for &(_, to) in &self.ends {
+            count[to] += 1;
+        }
+        let mut queue: VecDeque<usize> = (0..count.len()).filter(|&n| count[n] == 0).collect();
+        let mut order = Vec::with_capacity(count.len());
+        loop {
+            while let Some(node) = queue.pop_front() {
+                order.push(node);
+                for &edge in &self.touching[node] {
+                    let (upper, lower) = self.downward(edge);
+                    if upper == node {
+                        count[lower] -= 1;
+                        if count[lower] == 0 {
+                            queue.push_back(lower);
+                        }
+                    }
+                }
+            }
+            // A count of 0 now means already placed.
+            let Some(node) = (0..count.len()).find(|&n| count[n] > 0) else {
+                return order;
+            };
+            for &edge in &self.touching[node] {
+                let (from, to) = self.ends[edge];
+                if to == node && !self.reversed[edge] && count[from] > 0 {
+                    self.reversed[edge] = true;
+                    count[node] -= 1;
+                    count[from] += 1;
+                }
+            }
+            queue.push_back(node);
+        }
+    }
+
+    /// The layer of each node: 0 with nothing above it, otherwise one more
+    /// than the lowest node above it. `order` must be topological, so those
+    /// already have their layer when a node is reached.
+    fn layers(&self, order: &[usize]) -> Vec<usize> {
+        let mut layers = vec![0; order.len()];
+        for &node in order {
+            for &edge in &self.touching[node] {
+                let (upper, lower) = self.downward(edge);
+                if lower == node {
+                    layers[node] = layers[node].max(layers[upper] + 1);
+                }
+            }
+        }
+        layers
+    }
+}
+
+/// The columns of every layer. A slot is a node, by its index, or a waypoint,
+/// numbered after the nodes.
+struct Columns {
+    /// The slots of each layer. Their order here has no meaning.
+    layers: Vec<Vec<usize>>,
+    /// The column of each slot.
+    position: Vec<usize>,
+    /// The slots linked to each slot, in the layer above and in the one below.
+    above: Vec<Vec<usize>>,
+    below: Vec<Vec<usize>>,
+    /// The first waypoint of each edge, from its upper end down, and how many
+    /// it has.
+    waypoints: Vec<(usize, usize)>,
+}
+
+impl Columns {
+    /// Gives every node a column in map order, then every waypoint.
+    fn new(graph: &Graph, layer: &[usize]) -> Self {
+        let between = |edge| {
+            let (upper, lower) = graph.downward(edge);
+            layer[lower] - layer[upper] - 1
+        };
+        let edges = 0..graph.ends.len();
+        let total: usize = edges.clone().map(between).sum();
+        let keep = total <= MAX_WAYPOINTS;
+        let slots = layer.len() + if keep { total } else { 0 };
+        let mut columns = Columns {
+            layers: vec![Vec::new(); layer.iter().max().map_or(0, |last| last + 1)],
+            position: Vec::with_capacity(slots),
+            above: vec![Vec::new(); slots],
+            below: vec![Vec::new(); slots],
+            waypoints: Vec::with_capacity(edges.len()),
+        };
+        for &layer in layer {
+            columns.add(layer);
+        }
+        for edge in edges {
+            let (upper, lower) = graph.downward(edge);
+            let (first, count) = (columns.position.len(), between(edge));
+            if count > 0 && !keep {
+                columns.waypoints.push((first, 0));
+                continue;
+            }
+            columns.waypoints.push((first, count));
+            let mut last = upper;
+            for step in 1..=count {
+                let slot = columns.add(layer[upper] + step);
+                columns.link(last, slot);
+                last = slot;
+            }
+            columns.link(last, lower);
+        }
+        columns
+    }
+
+    /// Adds a slot at the end of `layer`.
+    fn add(&mut self, layer: usize) -> usize {
+        let slot = self.position.len();
+        self.position.push(self.layers[layer].len());
+        self.layers[layer].push(slot);
+        slot
+    }
+
+    fn link(&mut self, upper: usize, lower: usize) {
+        self.below[upper].push(lower);
+        self.above[lower].push(upper);
+    }
+
+    /// Counts the pairs of links that cross.
+    ///
+    /// Two links between the same two layers cross when their upper ends are
+    /// in one order and their lower ends in the other. Links sharing an end
+    /// never cross.
+    fn crossings(&self) -> usize {
+        let mut total = 0;
+        let mut links: Vec<(usize, usize)> = Vec::new();
+        // How many links so far end at each column, as a Fenwick tree: both
+        // adding one and summing a range take log(columns) steps.
+        let mut tree: Vec<usize> = Vec::new();
+        for (row, slots) in self.layers.iter().enumerate().skip(1) {
+            links.clear();
+            for &lower in slots {
+                for &upper in &self.above[lower] {
+                    links.push((self.position[upper], self.position[lower]));
+                }
+            }
+            links.sort_unstable();
+            tree.clear();
+            tree.resize(self.layers[row].len() + 1, 0);
+            for (before, &(_, bottom)) in links.iter().enumerate() {
+                // Of the links that start further left, or at the same
+                // column, those that do not end further right.
+                let (mut at, mut left) = (bottom + 1, 0);
+                while at > 0 {
+                    left += tree[at];
+                    at &= at - 1;
+                }
+                total += before - left;
+                at = bottom + 1;
+                while at < tree.len() {
+                    tree[at] += 1;
+                    at += at & at.wrapping_neg();
+                }
+            }
+        }
+        total
+    }
+
+    /// Moves the slots of each layer under (or over) those they link to.
+    ///
+    /// Going `downward`, layers 1, 2, … are visited in turn and each slot's
+    /// neighbours are in the layer above; going up, the layers are visited
+    /// from the second last to the first and the neighbours are below. A
+    /// slot's barycenter is the mean position of its neighbours, or its own
+    /// position without any; the layer is sorted by barycenter, ties by
+    /// current position. Each layer uses the positions just given to the
+    /// previous one.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "positions are far below 2^52, where f64 is exact"
+    )]
+    fn reorder(&mut self, downward: bool) {
+        let count = self.layers.len();
+        for step in 1..count {
+            let (layer, linked) = if downward {
+                (step, &self.above)
+            } else {
+                (count - 1 - step, &self.below)
+            };
+            let mut order: Vec<(f64, usize, usize)> = self.layers[layer]
+                .iter()
+                .map(|&slot| {
+                    let position = self.position[slot];
+                    let neighbours = &linked[slot];
+                    let barycenter = if neighbours.is_empty() {
+                        position as f64
+                    } else {
+                        let sum: usize = neighbours.iter().map(|&n| self.position[n]).sum();
+                        sum as f64 / neighbours.len() as f64
+                    };
+                    (barycenter, position, slot)
+                })
+                .collect();
+            order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            for (position, (_, _, slot)) in order.into_iter().enumerate() {
+                self.position[slot] = position;
+            }
+        }
+    }
+}
+
 /// Places every resource and route of `map` in layers, so that each edge goes
 /// down except those that close a cycle.
 ///
 /// The steps are the graph, a topological order that reverses the edges
-/// closing a cycle, the layers, and finally the positions. Within a layer,
-/// nodes first take columns 0, 1, 2… in map order; four reordering passes,
-/// alternately down and up, then move them to reduce crossings, and the
-/// ordering with the fewest crossings is kept. The same map always gives the
-/// same layout.
+/// closing a cycle, the layers, and finally the positions. An edge between
+/// layers that are not adjacent takes a column in each layer between, its
+/// [`Edge::via`], so a frontend can draw it around the nodes there. Within a
+/// layer, nodes first take columns 0, 1, 2… in map order, then waypoints;
+/// four reordering passes, alternately down and up, then move them to reduce
+/// crossings, and the ordering with the fewest crossings is kept. The same map
+/// always gives the same layout.
 #[must_use]
 pub fn layout(map: &DependencyMap) -> Layout {
-    let all = nodes(map);
+    let nodes = nodes(map);
     let mut edges = edges(map);
-    let order = topological_order(&all, &mut edges);
-    let layers = assign_layers(&order, &edges);
-    let mut placed = HashMap::new();
-    // The first free position of each layer.
-    let mut next = HashMap::new();
-    for node in &all {
-        let layer = layers[node];
-        let counter = next.entry(layer).or_insert(0);
-        let position = *counter;
-        *counter += 1;
-        placed.insert(node.clone(), (layer, position));
-    }
+    let mut graph = Graph::new(&nodes, &edges);
+    let order = graph.topological_order();
+    let layers = graph.layers(&order);
+    let mut columns = Columns::new(&graph, &layers);
 
     // A pass can add crossings, so keep the best ordering, not the last.
-    let mut best = placed.clone();
-    let mut best_crossings = crossings(&placed, &edges);
-    let mut downward = true;
-    for _ in 0..4 {
-        reorder(&mut placed, &edges, downward);
-        let current = crossings(&placed, &edges);
-        if current < best_crossings {
-            best.clone_from(&placed);
-            best_crossings = current;
-        }
-        downward = !downward;
-    }
-
-    let mut placed_nodes = Vec::new();
-    for node in &all {
-        let (layer, position) = best[node];
-        let placed_node = PlacedNode {
-            node: node.clone(),
-            layer,
-            position,
-        };
-        placed_nodes.push(placed_node);
-    }
-
-    Layout {
-        nodes: placed_nodes,
-        edges,
-    }
-}
-
-/// Gives each node of `order` a layer: 0 without predecessors, otherwise one
-/// more than its highest predecessor.
-///
-/// The predecessor along a normal edge is `from`, along a reversed one `to`.
-/// `order` must be topological for `edges`, so every predecessor already has
-/// its layer when a node is reached.
-fn assign_layers(order: &[Node], edges: &[Edge]) -> HashMap<Node, usize> {
-    let mut map = HashMap::new();
-    for node in order {
-        let mut layer = 0;
-        for edge in edges {
-            let predecessor = if !edge.reversed && edge.to == *node {
-                &edge.from
-            } else if edge.reversed && edge.from == *node {
-                &edge.to
-            } else {
-                continue;
-            };
-            if let Some(&s) = map.get(predecessor) {
-                layer = layer.max(s + 1);
-            }
-        }
-        map.insert(node.clone(), layer);
-    }
-    map
-}
-
-/// Counts the pairs of edges that cross between two adjacent layers.
-///
-/// Two edges between the same two layers cross when their upper ends are in
-/// one order and their lower ends in the other. Edges sharing an end never
-/// cross. Edges that skip a layer are not counted: a simplification, since
-/// they are drawn through the layers in between.
-fn crossings(placed: &HashMap<Node, (usize, usize)>, edges: &[Edge]) -> usize {
-    let mut segments = Vec::new();
-    for edge in edges {
-        let first = placed[&edge.from];
-        let second = placed[&edge.to];
-        let (high, low) = if first < second {
-            (first, second)
-        } else {
-            (second, first)
-        };
-        if low.0 != high.0 + 1 {
-            continue;
-        }
-        // Upper layer, upper position, lower position.
-        segments.push((high.0, high.1, low.1));
-    }
-    let mut count = 0;
-    for i in 0..segments.len() {
-        for j in i + 1..segments.len() {
-            let (layer_i, top_i, bottom_i) = segments[i];
-            let (layer_j, top_j, bottom_j) = segments[j];
-            if layer_i == layer_j
-                && ((top_i < top_j && bottom_i > bottom_j)
-                    || (top_i > top_j && bottom_i < bottom_j))
-            {
-                count += 1;
-            }
-        }
-    }
-    count
-}
-
-/// Moves the nodes of each layer under (or over) the nodes they connect to.
-///
-/// Going `downward`, layers 1, 2, … are visited in turn and each node's
-/// neighbours are in the layer above; going up, the layers are visited from
-/// the second last to the first and the neighbours are below. A node's
-/// barycenter is the mean position of its neighbours, or its own position
-/// without any; the layer is sorted by barycenter, ties by current position,
-/// so the result does not depend on the hash map's order. Each layer uses the
-/// positions just given to the previous one.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "positions are far below 2^52, where f64 is exact"
-)]
-fn reorder(placed: &mut HashMap<Node, (usize, usize)>, edges: &[Edge], downward: bool) {
-    let mut count = 0;
-    for &(layer, _) in placed.values() {
-        if layer + 1 > count {
-            count = layer + 1;
+    let mut best = columns.position.clone();
+    let mut fewest = columns.crossings();
+    for downward in [true, false, true, false] {
+        columns.reorder(downward);
+        let current = columns.crossings();
+        if current < fewest {
+            best.clone_from(&columns.position);
+            fewest = current;
         }
     }
 
-    let layers: Vec<usize> = if downward {
-        (1..count).collect()
-    } else {
-        (0..count.saturating_sub(1)).rev().collect()
-    };
-
-    for layer in layers {
-        let neighbour_layer = if downward { layer - 1 } else { layer + 1 };
-        let mut order = Vec::new();
-        for (node, &(node_layer, position)) in placed.iter() {
-            let mut neighbours: usize = 0;
-            let mut sum = 0;
-            if node_layer != layer {
-                continue;
-            }
-            for edge in edges {
-                let other = if edge.from == *node {
-                    &edge.to
-                } else if edge.to == *node {
-                    &edge.from
-                } else {
-                    continue;
-                };
-                let (other_layer, other_position) = placed[other];
-                if other_layer == neighbour_layer {
-                    sum += other_position;
-                    neighbours += 1;
-                }
-            }
-            let balance = if neighbours == 0 {
-                position as f64
-            } else {
-                sum as f64 / neighbours as f64
-            };
-            order.push((node.clone(), balance, position));
-        }
-        order.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-        for (new_position, (node, _, _)) in order.into_iter().enumerate() {
-            placed.insert(node, (layer, new_position));
+    for (index, edge) in edges.iter_mut().enumerate() {
+        edge.reversed = graph.reversed[index];
+        let (first, count) = columns.waypoints[index];
+        let (upper, _) = graph.downward(index);
+        edge.via = (0..count)
+            .map(|step| Waypoint {
+                layer: layers[upper] + 1 + step,
+                position: best[first + step],
+            })
+            .collect();
+        if edge.reversed {
+            edge.via.reverse();
         }
     }
+    let nodes = nodes
+        .into_iter()
+        .enumerate()
+        .map(|(index, node)| PlacedNode {
+            node,
+            layer: layers[index],
+            position: best[index],
+        })
+        .collect();
+    Layout { nodes, edges }
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
-    use super::{
-        crossings, edges, layout, nodes, reorder, topological_order, Edge, Layout, Node, PlacedNode,
-    };
+    use super::{edges, layout, nodes, Columns, Edge, Graph, Layout, Node, PlacedNode, Waypoint};
     use crate::{create_resource, DependencyMap, ResourceId, Route, RouteId};
     use proptest::prelude::*;
     use std::collections::{HashMap, HashSet};
@@ -438,8 +506,12 @@ mod tests {
     fn order(map: &DependencyMap) -> (Vec<Node>, Vec<Edge>) {
         let nodes = nodes(map);
         let mut edges = edges(map);
-        let order = topological_order(&nodes, &mut edges);
-        (order, edges)
+        let mut graph = Graph::new(&nodes, &edges);
+        let order = graph.topological_order();
+        for (edge, reversed) in edges.iter_mut().zip(&graph.reversed) {
+            edge.reversed = *reversed;
+        }
+        (order.iter().map(|&n| nodes[n].clone()).collect(), edges)
     }
 
     /// Checks that `order` holds every node once and that every edge goes
@@ -491,6 +563,7 @@ mod tests {
             from,
             to,
             reversed: false,
+            via: vec![],
         };
         assert_eq!(
             edges(&phone_and_email()),
@@ -553,7 +626,8 @@ mod tests {
             [&Edge {
                 from: route("email-reset"),
                 to: resource("phone"),
-                reversed: true
+                reversed: true,
+                via: vec![],
             }]
         );
     }
@@ -608,8 +682,9 @@ mod tests {
     }
 
     /// Checks the layout's invariants: every node of the map once, in map
-    /// order; every layer's positions 0, 1, 2… without gaps; every edge going
-    /// down, a reversed one from `to` up to `from`; the layer count.
+    /// order; every layer's positions, waypoints included, 0, 1, 2… without
+    /// gaps; every edge going down, a reversed one from `to` up to `from`,
+    /// with a waypoint in each layer between; the layer count.
     fn assert_valid_layout(map: &DependencyMap, layout: &Layout) {
         let placed: Vec<Node> = layout.nodes().iter().map(|p| p.node.clone()).collect();
         assert_eq!(placed, nodes(map), "every node once, in map order");
@@ -617,6 +692,9 @@ mod tests {
         let mut per_layer: HashMap<usize, Vec<usize>> = HashMap::new();
         for p in layout.nodes() {
             per_layer.entry(p.layer).or_default().push(p.position);
+        }
+        for w in layout.edges().iter().flat_map(|edge| &edge.via) {
+            per_layer.entry(w.layer).or_default().push(w.position);
         }
         for (layer, positions) in &per_layer {
             // Reordering moves nodes, so positions need not follow map order.
@@ -642,6 +720,12 @@ mod tests {
                 (&edge.from, &edge.to)
             };
             assert!(layer_of[upper] < layer_of[lower], "edge goes up: {edge:?}");
+            let mut passed: Vec<usize> = edge.via.iter().map(|w| w.layer).collect();
+            if edge.reversed {
+                passed.reverse();
+            }
+            let between: Vec<usize> = (layer_of[upper] + 1..layer_of[lower]).collect();
+            assert_eq!(passed, between, "one waypoint per layer: {edge:?}");
         }
     }
 
@@ -712,52 +796,90 @@ mod tests {
         assert_eq!(layout.layer_count(), 1);
     }
 
-    /// The example of the plan: A and B lead to Y, C to X, but X is left of Y.
-    fn crossed() -> (HashMap<Node, (usize, usize)>, Vec<Edge>) {
-        let edge = |from: &str, to: &str| Edge {
-            from: resource(from),
-            to: resource(to),
-            reversed: false,
+    /// A and B lead to Y, C to X, but X is left of Y. The slots are numbered
+    /// a, b, c, x, y.
+    fn crossed() -> Columns {
+        let graph = Graph {
+            ends: vec![(0, 4), (1, 4), (2, 3)],
+            reversed: vec![false; 3],
+            touching: vec![vec![0], vec![1], vec![2], vec![2], vec![0, 1]],
         };
-        let placed = HashMap::from([
-            (resource("a"), (0, 0)),
-            (resource("b"), (0, 1)),
-            (resource("c"), (0, 2)),
-            (resource("x"), (1, 0)),
-            (resource("y"), (1, 1)),
-        ]);
-        (placed, vec![edge("a", "y"), edge("b", "y"), edge("c", "x")])
+        Columns::new(&graph, &[0, 0, 0, 1, 1])
     }
 
     #[test]
     fn crossings_count_pairs_in_opposite_order_but_not_shared_ends() {
-        let (mut placed, edges) = crossed();
+        let mut columns = crossed();
         // c → x crosses a → y and b → y; a → y and b → y share y.
-        assert_eq!(crossings(&placed, &edges), 2);
+        assert_eq!(columns.crossings(), 2);
 
-        placed.insert(resource("x"), (1, 1));
-        placed.insert(resource("y"), (1, 0));
-        assert_eq!(crossings(&placed, &edges), 0);
-    }
-
-    #[test]
-    fn crossings_ignore_edges_that_skip_a_layer() {
-        let (mut placed, edges) = crossed();
-        placed.insert(resource("x"), (2, 0));
-
-        assert_eq!(crossings(&placed, &edges), 0);
+        columns.position.swap(3, 4);
+        assert_eq!(columns.crossings(), 0);
     }
 
     #[test]
     fn reorder_moves_each_node_to_the_mean_position_of_its_neighbours() {
-        let (mut placed, edges) = crossed();
+        let mut columns = crossed();
         // Downward: y has a and b above, mean 0.5; x has c, mean 2.0.
-        reorder(&mut placed, &edges, true);
+        columns.reorder(true);
 
-        assert_eq!(placed[&resource("y")], (1, 0));
-        assert_eq!(placed[&resource("x")], (1, 1));
-        assert_eq!(placed[&resource("c")], (0, 2), "the first layer stays");
-        assert_eq!(crossings(&placed, &edges), 0);
+        assert_eq!(columns.position, [0, 1, 2, 1, 0], "the first layer stays");
+        assert_eq!(columns.crossings(), 0);
+    }
+
+    #[test]
+    fn an_edge_that_skips_layers_gets_a_place_in_each() {
+        // a → [ab] → b → [bc] → c, and c also needs a directly.
+        let map = map(
+            &["a", "b", "c"],
+            &[("ab", "b", &["a"]), ("bc", "c", &["b", "a"])],
+        );
+        let layout = layout(&map);
+
+        assert_valid_layout(&map, &layout);
+        let long = layout
+            .edges()
+            .iter()
+            .find(|edge| edge.from == resource("a") && edge.to == route("bc"))
+            .expect("the edge is in the map");
+        assert_eq!(
+            long.via,
+            [
+                Waypoint {
+                    layer: 1,
+                    position: 1
+                },
+                Waypoint {
+                    layer: 2,
+                    position: 1
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn too_many_waypoints_are_left_out() {
+        // A chain, and an edge from its start to every step of it.
+        let names: Vec<String> = (0..350).map(|i| format!("r{i}")).collect();
+        let mut map = DependencyMap::new();
+        let id = |i: usize| ResourceId::new(names[i].clone()).expect("valid ID");
+        for name in &names {
+            let resource = create_resource(name.clone(), "Test".to_string());
+            map.insert(resource.expect("valid")).expect("distinct");
+        }
+        for i in 1..names.len() {
+            let mut needs = vec![id(i - 1)];
+            if i > 1 {
+                needs.push(id(0));
+            }
+            let route = RouteId::new(format!("p{i}")).expect("valid ID");
+            let route = Route::new(route, "Test".to_string(), id(i), needs).expect("valid");
+            map.insert_route(route).expect("fits the map");
+        }
+        let layout = layout(&map);
+
+        assert_eq!(layout.layer_count(), 2 * names.len() - 1);
+        assert!(layout.edges().iter().all(|edge| edge.via.is_empty()));
     }
 
     #[test]
@@ -770,8 +892,8 @@ mod tests {
         let layout = layout(&map);
 
         assert_valid_layout(&map, &layout);
-        assert_eq!(crossings_in_map_order(&layout), 2);
-        assert_eq!(crossings_of(&layout), 0);
+        assert_eq!(columns(&map).crossings(), 2);
+        assert_eq!(crossings_of(&map, &layout), 0);
         assert_eq!(
             layout.nodes(),
             [
@@ -786,34 +908,35 @@ mod tests {
         );
     }
 
-    /// The crossings of the layout as computed.
-    fn crossings_of(layout: &Layout) -> usize {
-        let placed = layout
-            .nodes()
-            .iter()
-            .map(|p| (p.node.clone(), (p.layer, p.position)))
-            .collect();
-        crossings(&placed, layout.edges())
+    /// The columns of `map` with nodes and waypoints in map order, as before
+    /// reordering.
+    fn columns(map: &DependencyMap) -> Columns {
+        let mut graph = Graph::new(&nodes(map), &edges(map));
+        let order = graph.topological_order();
+        Columns::new(&graph, &graph.layers(&order))
     }
 
-    /// The crossings with the same layers but positions in map order, as
-    /// before reordering.
-    fn crossings_in_map_order(layout: &Layout) -> usize {
-        let mut next = HashMap::new();
-        let mut placed = HashMap::new();
-        for p in layout.nodes() {
-            let counter = next.entry(p.layer).or_insert(0);
-            placed.insert(p.node.clone(), (p.layer, *counter));
-            *counter += 1;
+    /// The crossings of the layout as computed.
+    fn crossings_of(map: &DependencyMap, layout: &Layout) -> usize {
+        let mut columns = columns(map);
+        for (slot, placed) in layout.nodes().iter().enumerate() {
+            columns.position[slot] = placed.position;
         }
-        crossings(&placed, layout.edges())
+        for (edge, &(first, _)) in layout.edges().iter().zip(&columns.waypoints) {
+            let mut via = edge.via.clone();
+            via.sort_by_key(|w| w.layer);
+            for (step, waypoint) in via.iter().enumerate() {
+                columns.position[first + step] = waypoint.position;
+            }
+        }
+        columns.crossings()
     }
 
     proptest! {
         #[test]
         fn reordering_never_adds_crossings(map in any_map()) {
             let layout = layout(&map);
-            prop_assert!(crossings_of(&layout) <= crossings_in_map_order(&layout));
+            prop_assert!(crossings_of(&map, &layout) <= columns(&map).crossings());
         }
 
         #[test]
