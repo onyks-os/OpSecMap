@@ -253,6 +253,9 @@ tagged or published release yet.
   directly. Dependency review rejected an invalid license identifier.
 - The DCO check failed on every Dependabot pull request; bot commits are now
   exempt from sign-off.
+- The egui app's D-Bus library `zbus` is updated to 5.19.1, past
+  `RUSTSEC-2026-0724`: one message with an unknown header field could cut the
+  app off from D-Bus. `rustix` is updated to 1.1.7 in both lockfiles.
 - The test-only dependency `rustix` is updated to 1.1.6, past the unsound
   `RUSTSEC-2026-0486`.
 - The Flatpak package's sandbox check failed in CI, which cannot run
