@@ -26,8 +26,15 @@ use egui_rflow::{self as flow, Canvas, Motion};
 
 /// The box of a resource.
 pub const RESOURCE: Vec2 = vec2(168.0, 44.0);
-/// The box of a route, smaller: a route is a step, not a thing to protect.
-pub const ROUTE: Vec2 = vec2(136.0, 30.0);
+/// The box of a route: a step, not a thing to protect. Room for two rows of
+/// its name.
+pub const ROUTE: Vec2 = vec2(168.0, 40.0);
+/// The width of a route's name inside its box.
+const ROUTE_TEXT: f32 = 140.0;
+/// Where a resource's ID and label start, from the left of its box, and how
+/// much of the box they can fill.
+const CARD_TEXT: f32 = 42.0;
+const CARD_TEXT_WIDTH: f32 = RESOURCE.x - CARD_TEXT - 6.0;
 /// The space between two columns (x) and two layers (y).
 pub const GAP: Vec2 = vec2(32.0, 60.0);
 /// The empty margin around the picture.
@@ -102,18 +109,6 @@ pub fn picture_size(layout: &Layout) -> Vec2 {
         2.0 * PADDING + columns * COLUMN - GAP.x,
         2.0 * PADDING + layers * ROW - GAP.y,
     )
-}
-
-/// Shortens `text` to at most `max` characters, ending with "…" if cut.
-#[must_use]
-pub fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        let mut short: String = text.chars().take(max.saturating_sub(1)).collect();
-        short.push('…');
-        short
-    }
 }
 
 /// The graph's state between frames.
@@ -922,27 +917,34 @@ fn resource_card(
 
     let badge = rect.left_center() + vec2(24.0, 0.0);
     painter.circle_filled(badge, 11.0, color.gamma_multiply(0.18));
-    painter.text(
+    flow::text(
+        painter,
         badge,
         Align2::CENTER_CENTER,
         icon,
         FontId::proportional(13.0),
         color,
     );
-    let left = rect.left() + 42.0;
-    painter.text(
+    let left = rect.left() + CARD_TEXT;
+    flow::wrapped_text(
+        painter,
         Pos2::new(left, rect.top() + 14.0),
         Align2::LEFT_CENTER,
-        shorten(id.as_str(), 16),
+        id.as_str(),
         FontId::monospace(12.0),
         visuals.strong_text_color(),
+        CARD_TEXT_WIDTH,
+        1,
     );
-    painter.text(
+    flow::wrapped_text(
+        painter,
         Pos2::new(left, rect.bottom() - 13.0),
         Align2::LEFT_CENTER,
-        shorten(label, 18),
+        label,
         FontId::proportional(11.0),
         visuals.weak_text_color(),
+        CARD_TEXT_WIDTH,
+        1,
     );
 }
 
@@ -961,7 +963,7 @@ fn route_pill(
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
-        reason = "the height is 30 px"
+        reason = "the height is 40 px"
     )]
     let round = CornerRadius::same((rect.height() / 2.0) as u8);
     let border = if lit {
@@ -976,12 +978,15 @@ fn route_pill(
         border,
         StrokeKind::Inside,
     );
-    painter.text(
+    flow::wrapped_text(
+        painter,
         rect.center(),
         Align2::CENTER_CENTER,
-        shorten(if label.is_empty() { id.as_str() } else { label }, 18),
+        if label.is_empty() { id.as_str() } else { label },
         FontId::proportional(11.0),
         visuals.text_color(),
+        ROUTE_TEXT,
+        2,
     );
 }
 
@@ -1085,12 +1090,6 @@ mod tests {
         assert!(place(&empty, Pos2::ZERO).is_empty());
         let size = picture_size(&empty);
         assert!(size.x > 0.0 && size.y > 0.0);
-    }
-
-    #[test]
-    fn shorten_cuts_characters_not_bytes() {
-        assert_eq!(shorten("email", 10), "email");
-        assert_eq!(shorten("ééééé", 3), "éé…");
     }
 
     #[test]

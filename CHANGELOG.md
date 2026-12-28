@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The documentation is online at <https://onyks-os.github.io/opsecmap/>, and
   each release updates it.
 
+### Changed
+
+- The graph's text is sharp at every zoom, and shows more: a route's name has
+  two rows instead of 18 letters, and names are cut only where the box ends.
+  The exported SVG picture follows.
+
 ### Fixed
 
 - The automatic check of a published release failed on a correct release: given a
