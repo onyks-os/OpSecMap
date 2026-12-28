@@ -242,6 +242,12 @@ pub enum Action {
 }
 
 impl GraphView {
+    /// The zoom, 1 being 100 %.
+    #[cfg(test)]
+    pub fn zoom(&self) -> f32 {
+        self.canvas.zoom()
+    }
+
     /// Shows the map's graph on a canvas that pans and zooms, and lets the
     /// user edit the map on it:
     ///
@@ -308,35 +314,11 @@ impl GraphView {
         });
         self.linking = linking;
 
-        let pointer = ui
-            .ctx()
-            .pointer_interact_pos()
-            .unwrap_or(background.rect.center());
+        let pointer = ui.ctx().pointer_interact_pos().unwrap_or(area.center());
         if background.double_clicked() {
             actions.push(Action::Name(Named::NewResource, pointer, String::new()));
         }
-        background.context_menu(|ui| {
-            if ui.button("New resource…").clicked() {
-                actions.push(Action::Name(Named::NewResource, pointer, String::new()));
-            }
-            ui.menu_button("Add from a template", |ui| {
-                for template in TEMPLATES {
-                    if ui
-                        .button(template.label)
-                        .on_hover_text(template.summary)
-                        .clicked()
-                    {
-                        actions.push(Action::Template(template));
-                    }
-                }
-            });
-            if ui
-                .add(egui::Button::new("Show the whole map").shortcut_text("F"))
-                .clicked()
-            {
-                actions.push(Action::Fit);
-            }
-        });
+        background.context_menu(|ui| background_menu(ui, pointer, &mut actions));
         // F shows the whole map, unless a text field has the keyboard.
         if !ui.ctx().text_edit_focused()
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F))
@@ -571,6 +553,30 @@ impl GraphView {
             Some(false) => self.naming = None,
             None => {}
         }
+    }
+}
+
+/// The menu of the empty background; `pointer` is where a new resource goes.
+fn background_menu(ui: &mut Ui, pointer: Pos2, actions: &mut Vec<Action>) {
+    if ui.button("New resource…").clicked() {
+        actions.push(Action::Name(Named::NewResource, pointer, String::new()));
+    }
+    ui.menu_button("Add from a template", |ui| {
+        for template in TEMPLATES {
+            if ui
+                .button(template.label)
+                .on_hover_text(template.summary)
+                .clicked()
+            {
+                actions.push(Action::Template(template));
+            }
+        }
+    });
+    if ui
+        .add(egui::Button::new("Show the whole map").shortcut_text("F"))
+        .clicked()
+    {
+        actions.push(Action::Fit);
     }
 }
 

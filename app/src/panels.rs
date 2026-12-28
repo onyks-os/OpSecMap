@@ -75,8 +75,18 @@ pub fn role_name(role: Role) -> &'static str {
     }
 }
 
-/// Draws the whole window.
-pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut GraphView) {
+/// Shows the side panel, or reduces it to a strip.
+pub const TOGGLE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::B);
+
+/// Draws the whole window. `reduced` is whether the side panel is a strip.
+pub fn show(
+    ui: &mut Ui,
+    editor: &mut Editor,
+    forms: &mut Forms,
+    graph: &mut GraphView,
+    reduced: &mut bool,
+) {
     egui::Panel::top("warning").show(ui, |ui| {
         ui.add_space(4.0);
         ui.label(
@@ -91,31 +101,30 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
         ui.add_space(4.0);
     });
 
-    egui::Panel::left("tables")
-        .resizable(true)
-        .default_size(460.0)
-        .show(ui, |ui| {
-            // Rows fit the panel's width: names are cut or wrapped, never
-            // the buttons after them.
-            egui::ScrollArea::vertical()
-                .auto_shrink(false)
-                .show(ui, |ui| {
-                    let mut actions = Vec::new();
-                    // The answers first: below the lists nobody would find them.
-                    if !editor.map().is_empty() {
-                        scenario(ui, editor, &mut actions);
-                        ui.separator();
-                        result(ui, editor);
-                        ui.separator();
-                    }
-                    resources(ui, editor, &mut actions);
-                    add_resource(ui, editor, forms);
-                    ui.separator();
-                    routes(ui, editor, &mut actions);
-                    add_route(ui, editor, forms);
-                    apply(editor, forms, actions);
-                });
-        });
+    if ui.input_mut(|i| i.consume_shortcut(&TOGGLE)) {
+        *reduced = !*reduced;
+    }
+    let mut open = !*reduced;
+    let mut pressed = false;
+    egui::Panel::show_switched(
+        ui,
+        &mut open,
+        egui::Panel::left("strip")
+            .resizable(false)
+            .exact_size(STRIP),
+        egui::Panel::left("tables")
+            .resizable(true)
+            .default_size(460.0),
+        |ui, open| {
+            if open {
+                pressed = side(ui, editor, forms);
+            } else {
+                pressed = strip(ui, editor);
+            }
+        },
+    );
+    // Dragging the edge past the strip changes `open` too.
+    *reduced = open == pressed;
 
     let canvas = egui::Frame::central_panel(ui.style()).fill(theme::canvas(ui.visuals()));
     egui::CentralPanel::default().frame(canvas).show(ui, |ui| {
@@ -128,6 +137,66 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
         }
         graph.show(ui, editor);
     });
+}
+
+/// The width of the reduced side panel, margins included.
+const STRIP: f32 = 44.0;
+
+/// The button that reduces the side panel or brings it back.
+fn toggle(ui: &mut Ui, icon: &str, action: &str) -> bool {
+    let button = ui.button(icon);
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, action));
+    let keys = ui.ctx().format_shortcut(&TOGGLE);
+    button.on_hover_text(format!("{action} ({keys})")).clicked()
+}
+
+/// The reduced side panel: the button to bring it back, and a sign if it
+/// hides a warning. Returns whether the button was pressed.
+fn strip(ui: &mut Ui, editor: &Editor) -> bool {
+    ui.vertical_centered(|ui| {
+        ui.add_space(4.0);
+        let pressed = toggle(ui, "⏵", "Show the side panel");
+        if !editor.circular().is_empty() {
+            ui.add_space(8.0);
+            let warning = theme::tone(ui.visuals(), Tone::Warning);
+            ui.colored_label(warning, RichText::new("⚠").strong())
+                .on_hover_ui(|ui| circles(ui, editor));
+        }
+        pressed
+    })
+    .inner
+}
+
+/// The side panel: everything the graph shows, as text and forms. Returns
+/// whether the button to reduce it was pressed.
+fn side(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) -> bool {
+    ui.add_space(4.0);
+    let pressed = ui
+        .with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            toggle(ui, "⏴", "Reduce the side panel")
+        })
+        .inner;
+    // Rows fit the panel's width: names are cut or wrapped, never the
+    // buttons after them.
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let mut actions = Vec::new();
+            // The answers first: below the lists nobody would find them.
+            if !editor.map().is_empty() {
+                scenario(ui, editor, &mut actions);
+                ui.separator();
+                result(ui, editor);
+                ui.separator();
+            }
+            resources(ui, editor, &mut actions);
+            add_resource(ui, editor, forms);
+            ui.separator();
+            routes(ui, editor, &mut actions);
+            add_route(ui, editor, forms);
+            apply(editor, forms, actions);
+        });
+    pressed
 }
 
 fn apply(editor: &mut Editor, forms: &mut Forms, actions: Vec<Action>) {
@@ -529,6 +598,97 @@ mod tests {
         assert_eq!(icons.len(), all.len(), "each status has its own icon");
     }
 
+    #[test]
+    fn ctrl_b_and_the_button_reduce_the_side_panel_and_bring_it_back() {
+        use eframe::egui::{self, vec2, Event, Pos2, Rect};
+        let context = egui::Context::default();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let (mut editor, mut forms) = (Editor::default(), super::Forms::default());
+        let (mut graph, mut reduced) = (super::GraphView::default(), false);
+        let mut frame = |events: Vec<Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 700.0))),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                super::show(ui, &mut editor, &mut forms, &mut graph, &mut reduced);
+            });
+            output.textures_delta.clear();
+            reduced
+        };
+        let ctrl_b = || Event::Key {
+            key: egui::Key::B,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        for _ in 0..3 {
+            assert!(!frame(vec![]), "open at first");
+        }
+        assert!(frame(vec![ctrl_b()]), "reduced");
+        assert!(frame(vec![]), "and it stays so");
+
+        // The button is in the middle of the strip, under the warning.
+        let at = Pos2::new(super::STRIP / 2.0, 50.0);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![Event::PointerMoved(at)]);
+        frame(vec![button(true)]);
+        assert!(!frame(vec![button(false)]), "the button brings it back");
+        assert!(!frame(vec![]), "and it stays so");
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn a_whole_map_uses_the_space_of_the_reduced_panel_and_a_zoomed_one_stays() {
+        use eframe::egui::{self, vec2, Event, Pos2, Rect};
+        let context = egui::Context::default();
+        let mut editor = Editor::default();
+        for name in ["email", "bank"] {
+            let template = crate::templates::find(name).expect("exists");
+            editor.apply_template(template).expect("fits");
+        }
+        let (mut forms, mut graph) = (super::Forms::default(), super::GraphView::default());
+        let mut time = 0.0;
+        // The zoom once the panel has stopped moving.
+        let mut zoom = |mut reduced: bool, first: Vec<Event>| {
+            let mut events = Some(first);
+            for _ in 0..30 {
+                time += 0.04;
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 1200.0))),
+                    time: Some(time),
+                    events: events.take().unwrap_or_default(),
+                    ..egui::RawInput::default()
+                };
+                let mut output = context.run_ui(input, |ui| {
+                    super::show(ui, &mut editor, &mut forms, &mut graph, &mut reduced);
+                });
+                output.textures_delta.clear();
+            }
+            graph.zoom()
+        };
+        let same = |a: f32, b: f32| (a - b).abs() < 0.01;
+
+        let open = zoom(false, vec![]);
+        let reduced = zoom(true, vec![]);
+        assert!(reduced > open * 1.2, "larger: {open} then {reduced}");
+        assert!(same(zoom(false, vec![]), open), "and back");
+        assert!(same(zoom(true, vec![]), reduced), "every time");
+
+        zoom(true, vec![Event::PointerMoved(Pos2::new(800.0, 400.0))]);
+        let chosen = zoom(true, vec![Event::Zoom(1.5)]);
+        assert!(chosen > reduced * 1.2, "zoomed in: {chosen}");
+        zoom(false, vec![]);
+        assert!(same(zoom(true, vec![]), chosen), "the user's zoom is kept");
+    }
+
     /// The icons must exist in the fonts the app ships: a missing glyph is
     /// drawn as an empty box, and the status would be told by color alone.
     #[test]
@@ -550,7 +710,7 @@ mod tests {
                 let icon = describe(status, &Editor::default()).0;
                 assert!(fonts.has_glyphs(&font, icon), "no glyph for {icon}");
             }
-            for other in ["⚠", "⛶", "−", "•"] {
+            for other in ["⚠", "⛶", "−", "•", "⏴", "⏵"] {
                 assert!(fonts.has_glyphs(&font, other), "no glyph for {other}");
             }
         });

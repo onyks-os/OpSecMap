@@ -108,11 +108,16 @@ that has focus, and Delete removes it.
 | Ctrl+Z | Undo |
 | Ctrl+Y or Ctrl+Shift+Z | Redo |
 | Ctrl+F | Find a resource or route by name or ID |
+| Ctrl+B | Reduce the side panel to a strip, or bring it back |
 | F | Show the whole map |
 | + and − | Zoom in and out |
 | 0 | Back to 100 % |
 | F2 | Rename the node that has focus |
 | Delete | Remove the node that has focus |
+
+The button at the top of the side panel does the same as Ctrl+B, and so does
+dragging the panel's edge to the left. While the panel is reduced, the strip
+shows ⚠ if a route goes in a circle.
 
 **Edit** › **Find…** (Ctrl+F) opens a search box over the graph. As you type,
 the view glides to the first resource or route whose name or ID contains the

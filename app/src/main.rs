@@ -37,6 +37,8 @@ struct App {
     forms: panels::Forms,
     graph: graph::GraphView,
     files: files::Files,
+    /// Whether the side panel is reduced to a strip.
+    reduced: bool,
 }
 
 impl eframe::App for App {
@@ -55,7 +57,13 @@ impl eframe::App for App {
             self.files.shortcuts(ui.ctx(), &mut self.editor);
             edit_shortcuts(ui.ctx(), &mut self.editor);
         }
-        panels::show(ui, &mut self.editor, &mut self.forms, &mut self.graph);
+        panels::show(
+            ui,
+            &mut self.editor,
+            &mut self.forms,
+            &mut self.graph,
+            &mut self.reduced,
+        );
         self.files.dialogs(ui.ctx(), &mut self.editor);
     }
 }

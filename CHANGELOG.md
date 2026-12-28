@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library: `losses` and `lost_with`.
 - The graph shows which routes the scenario closes, with a dashed outline and a
   faint arrow; the tooltip says what is missing.
+- The app's side panel can be reduced to a strip, with its button, Ctrl+B or by
+  dragging its edge. A map shown whole then grows into the space.
 
 ### Changed
 
