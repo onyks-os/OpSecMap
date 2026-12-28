@@ -12,7 +12,7 @@ use eframe::egui::{self, RichText, Ui};
 use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId};
 
 use crate::editor::{Editor, Role};
-use crate::graph::GraphView;
+use crate::graph::{self, GraphView};
 use crate::theme::{self, Tone};
 
 /// What the user is typing in the forms, kept between frames.
@@ -35,15 +35,15 @@ enum Action {
 }
 
 /// For a status: an icon, a text, and a tone whose color is never the only
-/// clue.
+/// clue. `editor` gives the name of the route a status names.
 #[must_use]
-pub fn describe(status: &ResourceStatus<'_>) -> (&'static str, String, Tone) {
+pub fn describe(status: &ResourceStatus<'_>, editor: &Editor) -> (&'static str, String, Tone) {
     match status {
         ResourceStatus::Excluded => ("✖", "excluded by the scenario".to_string(), Tone::Bad),
         ResourceStatus::AvailableAtStart => ("🔑", "available at start".to_string(), Tone::Good),
         ResourceStatus::AccessibleVia(route) => (
             "✔",
-            format!("accessible via {}", route.as_str()),
+            format!("accessible via {}", editor.route_label_of(route)),
             Tone::Good,
         ),
         ResourceStatus::NotAccessible => (
@@ -95,21 +95,26 @@ pub fn show(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms, graph: &mut Gra
         .resizable(true)
         .default_size(460.0)
         .show(ui, |ui| {
-            // Long rows scroll sideways instead of widening the panel and
-            // squeezing the graph.
-            egui::ScrollArea::both().show(ui, |ui| {
-                let mut actions = Vec::new();
-                resources(ui, editor, &mut actions);
-                add_resource(ui, editor, forms);
-                ui.separator();
-                routes(ui, editor, &mut actions);
-                add_route(ui, editor, forms);
-                ui.separator();
-                scenario(ui, editor, &mut actions);
-                ui.separator();
-                result(ui, editor);
-                apply(editor, forms, actions);
-            });
+            // Rows fit the panel's width: names are cut or wrapped, never
+            // the buttons after them.
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    let mut actions = Vec::new();
+                    // The answers first: below the lists nobody would find them.
+                    if !editor.map().is_empty() {
+                        scenario(ui, editor, &mut actions);
+                        ui.separator();
+                        result(ui, editor);
+                        ui.separator();
+                    }
+                    resources(ui, editor, &mut actions);
+                    add_resource(ui, editor, forms);
+                    ui.separator();
+                    routes(ui, editor, &mut actions);
+                    add_route(ui, editor, forms);
+                    apply(editor, forms, actions);
+                });
         });
 
     let canvas = egui::Frame::central_panel(ui.style()).fill(theme::canvas(ui.visuals()));
@@ -149,27 +154,60 @@ fn apply(editor: &mut Editor, forms: &mut Forms, actions: Vec<Action>) {
     }
 }
 
+/// One row of a list: `name`, cut if it does not fit, with `id` on hover,
+/// then `controls` in the `width` left for them. Every other row is shaded.
+fn list_row(
+    ui: &mut Ui,
+    index: usize,
+    name: &str,
+    id: &str,
+    width: f32,
+    controls: impl FnOnce(&mut Ui, &egui::Response),
+) {
+    let fill = if index.is_multiple_of(2) {
+        ui.visuals().faint_bg_color
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let frame = egui::Frame::new()
+        .fill(fill)
+        .inner_margin(egui::vec2(4.0, 2.0));
+    frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let spacing = ui.spacing().item_spacing.x;
+            let room = (ui.available_width() - width - spacing).max(60.0);
+            let size = egui::vec2(room, ui.spacing().interact_size.y);
+            let left = egui::Layout::left_to_right(egui::Align::Center);
+            let label = ui
+                .allocate_ui_with_layout(size, left, |ui| {
+                    ui.set_min_width(room);
+                    ui.add(egui::Label::new(name).truncate()).on_hover_text(id)
+                })
+                .inner;
+            controls(ui, &label);
+        });
+    });
+}
+
 fn resources(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
     ui.heading("Resources");
     if editor.map().resources().is_empty() {
         ui.label("No resources yet.");
         return;
     }
-    egui::Grid::new("resources")
-        .striped(true)
-        .num_columns(4)
-        .show(ui, |ui| {
-            ui.strong("ID");
-            ui.strong("Label");
-            ui.strong("Documentation");
-            ui.label("");
-            ui.end_row();
-            for resource in editor.map().resources() {
-                let id = resource.id();
-                ui.monospace(id.as_str());
-                ui.label(resource.label());
+    ui.label("For each, whether you wrote down every way in.");
+    for (index, resource) in editor.map().resources().iter().enumerate() {
+        let id = resource.id();
+        list_row(
+            ui,
+            index,
+            resource.label(),
+            id.as_str(),
+            198.0,
+            |ui, label| {
                 let mut coverage = resource.coverage();
                 egui::ComboBox::from_id_salt(("coverage", id.as_str()))
+                    .width(110.0)
                     .selected_text(coverage_name(coverage))
                     .show_ui(ui, |ui| {
                         for option in [
@@ -179,20 +217,22 @@ fn resources(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
                         ] {
                             ui.selectable_value(&mut coverage, option, coverage_name(option));
                         }
-                    });
+                    })
+                    .response
+                    .labelled_by(label.id);
                 if coverage != resource.coverage() {
                     actions.push(Action::Coverage(id.clone(), coverage));
                 }
                 if ui
                     .button("Remove")
-                    .on_hover_text(format!("Remove resource {}", id.as_str()))
+                    .on_hover_text(format!("Remove resource {}", resource.label()))
                     .clicked()
                 {
                     actions.push(Action::RemoveResource(id.clone()));
                 }
-                ui.end_row();
-            }
-        });
+            },
+        );
+    }
 }
 
 /// A text field with a visible label that screen readers announce with it.
@@ -244,41 +284,30 @@ fn routes(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
         ui.label("No routes yet.");
         return;
     }
-    egui::Grid::new("routes")
-        .striped(true)
-        .num_columns(4)
-        .show(ui, |ui| {
-            ui.strong("ID");
-            ui.strong("Reaches");
-            ui.strong("Needs all of");
-            ui.label("");
-            ui.end_row();
-            for route in editor.map().routes() {
-                ui.monospace(route.id().as_str())
-                    .on_hover_text(route.label());
-                ui.label(editor.label_of(route.target()))
-                    .on_hover_text(route.target().as_str());
-                let needs: Vec<&str> = route
+    for (index, route) in editor.map().routes().iter().enumerate() {
+        let id = route.id();
+        list_row(ui, index, route.label(), id.as_str(), 80.0, |ui, _| {
+            if ui
+                .button("Remove")
+                .on_hover_text(format!("Remove route {}", route.label()))
+                .clicked()
+            {
+                actions.push(Action::RemoveRoute(id.clone()));
+            }
+        });
+        ui.indent(("route", id.as_str()), |ui| {
+            ui.weak(format!(
+                "reaches {}, needs {}",
+                editor.label_of(route.target()),
+                route
                     .prerequisites()
                     .iter()
                     .map(|id| editor.label_of(id))
-                    .collect();
-                let ids: Vec<&str> = route
-                    .prerequisites()
-                    .iter()
-                    .map(ResourceId::as_str)
-                    .collect();
-                ui.label(needs.join(" + ")).on_hover_text(ids.join(" + "));
-                if ui
-                    .button("Remove")
-                    .on_hover_text(format!("Remove route {}", route.id().as_str()))
-                    .clicked()
-                {
-                    actions.push(Action::RemoveRoute(route.id().clone()));
-                }
-                ui.end_row();
-            }
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            ));
         });
+    }
 }
 
 fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
@@ -370,50 +399,53 @@ fn add_route(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) {
 }
 
 fn scenario(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
-    if editor.map().resources().is_empty() {
-        return;
-    }
     ui.heading("Scenario");
     ui.label(
         "What you have at the start, and what you have lost. The rest follows from the routes.",
     );
-    egui::Grid::new("scenario").num_columns(2).show(ui, |ui| {
-        for resource in editor.map().resources() {
-            let id = resource.id();
-            let current = editor.role(id);
-            let mut role = current;
-            let label = ui.monospace(id.as_str());
-            egui::ComboBox::from_id_salt(("role", id.as_str()))
-                .selected_text(role_name(role))
-                .show_ui(ui, |ui| {
-                    for option in [Role::NotAssumed, Role::Initial, Role::Excluded] {
-                        ui.selectable_value(&mut role, option, role_name(option));
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            if role != current {
-                actions.push(Action::Role(id.clone(), role));
-            }
-            ui.end_row();
-        }
-    });
+    for (index, resource) in editor.map().resources().iter().enumerate() {
+        let id = resource.id();
+        list_row(
+            ui,
+            index,
+            resource.label(),
+            id.as_str(),
+            150.0,
+            |ui, label| {
+                let current = editor.role(id);
+                let mut role = current;
+                egui::ComboBox::from_id_salt(("role", id.as_str()))
+                    .width(140.0)
+                    .selected_text(role_name(role))
+                    .show_ui(ui, |ui| {
+                        for option in [Role::NotAssumed, Role::Initial, Role::Excluded] {
+                            ui.selectable_value(&mut role, option, role_name(option));
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+                if role != current {
+                    actions.push(Action::Role(id.clone(), role));
+                }
+            },
+        );
+    }
 }
 
 fn result(ui: &mut Ui, editor: &Editor) {
-    if editor.map().resources().is_empty() {
-        return;
-    }
     ui.heading("Result");
     for resource in editor.map().resources() {
-        let (icon, text, tone) = describe(&editor.status(resource.id()));
+        let (icon, text, tone) = describe(&editor.status(resource.id()), editor);
         let color = theme::tone(ui.visuals(), tone);
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(color, RichText::new(icon).strong());
-            ui.monospace(resource.id().as_str());
+            ui.strong(resource.label())
+                .on_hover_text(resource.id().as_str());
             ui.label(text);
         });
     }
+    circles(ui, editor);
+    losses(ui, editor);
     let Some(evaluation) = editor.evaluation() else {
         return;
     };
@@ -422,13 +454,47 @@ fn result(ui: &mut Ui, editor: &Editor) {
         ui.label("None.");
     }
     for blocked in evaluation.blocked_routes() {
-        let missing: Vec<&str> = blocked.missing().iter().map(ResourceId::as_str).collect();
         ui.label(format!(
             "{} to {}: missing {}",
-            blocked.route().as_str(),
-            blocked.target().as_str(),
-            missing.join(", ")
-        ));
+            editor.route_label_of(blocked.route()),
+            editor.label_of(blocked.target()),
+            editor.labels_of(blocked.missing())
+        ))
+        .on_hover_text(blocked.route().as_str());
+    }
+}
+
+/// The routes that go in a circle: nothing shows them while all works.
+fn circles(ui: &mut Ui, editor: &Editor) {
+    let warning = theme::tone(ui.visuals(), Tone::Warning);
+    for found in editor.circular() {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(warning, RichText::new("⚠").strong());
+            ui.strong(editor.route_label_of(found.route()))
+                .on_hover_text(found.route().as_str());
+            ui.label(graph::circle(editor, found));
+        });
+    }
+}
+
+/// What losing one more thing would cost, the worst first.
+fn losses(ui: &mut Ui, editor: &Editor) {
+    if editor.losses().is_empty() {
+        return;
+    }
+    ui.label(RichText::new("If you lost one more thing").strong());
+    let mut losses: Vec<_> = editor.losses().iter().collect();
+    losses.sort_by_key(|(_, lost)| std::cmp::Reverse(lost.len()));
+    let (costly, free): (Vec<_>, Vec<_>) = losses.into_iter().partition(|(_, l)| !l.is_empty());
+    for (id, lost) in costly {
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(editor.label_of(id)).on_hover_text(id.as_str());
+            ui.label(format!("you also lose {}", editor.labels_of(lost)));
+        });
+    }
+    if !free.is_empty() {
+        let names = editor.labels_of(free.into_iter().map(|(id, _)| id));
+        ui.label(format!("Nothing else for: {names}."));
     }
 }
 
@@ -437,6 +503,7 @@ mod tests {
     use opsecmap::{ResourceStatus, RouteId};
 
     use super::describe;
+    use crate::editor::Editor;
 
     #[test]
     fn every_status_has_an_icon_and_a_text() {
@@ -450,11 +517,13 @@ mod tests {
         ];
         let mut icons = Vec::new();
         for status in &all {
-            let (icon, text, _) = describe(status);
+            let (icon, text, _) = describe(status, &Editor::default());
             assert!(!icon.is_empty() && !text.is_empty());
             icons.push(icon);
         }
-        assert!(describe(&all[2]).1.ends_with("test-route"));
+        assert!(describe(&all[2], &Editor::default())
+            .1
+            .ends_with("test-route"));
         icons.sort_unstable();
         icons.dedup();
         assert_eq!(icons.len(), all.len(), "each status has its own icon");
@@ -478,7 +547,7 @@ mod tests {
         let font = eframe::egui::FontId::proportional(13.0);
         context.fonts_mut(|fonts| {
             for status in &statuses {
-                let icon = describe(status).0;
+                let icon = describe(status, &Editor::default()).0;
                 assert!(fonts.has_glyphs(&font, icon), "no glyph for {icon}");
             }
             for other in ["⚠", "⛶", "−", "•"] {

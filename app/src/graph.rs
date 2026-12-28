@@ -5,10 +5,10 @@
 //!
 //! The library decides which node goes in which layer and column, and which
 //! edges close a cycle; this module only turns that into rectangles and
-//! curves. egui draws
-//! text as text, never as markup, so a label cannot inject anything.
+//! curves. egui draws text as text, never as markup, so a label cannot inject anything.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use eframe::egui::{
     self,
@@ -16,12 +16,12 @@ use eframe::egui::{
     vec2, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
     Vec2,
 };
-use opsecmap::{DocumentationCoverage, Layout, Node, ResourceId, RouteId};
+use opsecmap::{BlockedRoute, DocumentationCoverage, Edge, Layout, Node, ResourceId, RouteId};
 
-use crate::editor::{Editor, Role};
+use crate::editor::{Editor, Role, RouteState};
 use crate::panels::{coverage_name, describe, role_name};
 use crate::templates::{Template, FEATURED, TEMPLATES};
-use crate::theme;
+use crate::theme::{self, Tone};
 use egui_rflow::{self as flow, Canvas, Motion};
 
 /// The box of a resource.
@@ -40,8 +40,6 @@ pub const GAP: Vec2 = vec2(32.0, 60.0);
 /// The empty margin around the picture.
 pub const PADDING: f32 = 20.0;
 
-/// Pixels between the centers of two neighboring columns.
-const COLUMN: f32 = RESOURCE.x + GAP.x;
 /// Pixels between the centers of two neighboring layers.
 const ROW: f32 = RESOURCE.y + GAP.y;
 
@@ -52,13 +50,47 @@ fn size(node: &Node) -> Vec2 {
     }
 }
 
-/// Columns in the widest layer, at least 1.
-fn widest(layout: &Layout) -> usize {
-    let mut columns: HashMap<usize, usize> = HashMap::new();
-    for placed in layout.nodes() {
-        *columns.entry(placed.layer).or_default() += 1;
+/// A place an edge passes through on its way: the edge's ends and the layer.
+pub type Bend = (Node, Node, usize);
+
+/// The middle of every column of every layer, from the picture's left edge,
+/// and the width of the widest layer. A place kept for an edge has no width
+/// of its own; each layer is centered on the widest one.
+fn columns(layout: &Layout) -> (Vec<Vec<f32>>, f32) {
+    let mut layers: Vec<Vec<f32>> = vec![Vec::new(); layout.layer_count()];
+    let nodes = layout
+        .nodes()
+        .iter()
+        .map(|p| (p.layer, p.position, RESOURCE.x));
+    let bends = layout.edges().iter().flat_map(|edge| &edge.via);
+    for (layer, position, width) in nodes.chain(bends.map(|w| (w.layer, w.position, 0.0))) {
+        let widths = &mut layers[layer];
+        if widths.len() <= position {
+            widths.resize(position + 1, 0.0);
+        }
+        widths[position] = width;
     }
-    columns.values().copied().max().unwrap_or(0).max(1)
+    let total = |widths: &[f32]| widths.iter().map(|width| width + GAP.x).sum::<f32>() - GAP.x;
+    let widest = layers.iter().map(|w| total(w)).fold(RESOURCE.x, f32::max);
+    for widths in &mut layers {
+        let mut left = PADDING + (widest - total(widths)) / 2.0;
+        for width in widths {
+            let middle = left + *width / 2.0;
+            left += *width + GAP.x;
+            *width = middle;
+        }
+    }
+    (layers, widest)
+}
+
+/// The middle of `layer`, from the picture's top edge.
+fn row(layer: usize) -> f32 {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a map has far fewer than 2^23 nodes"
+    )]
+    let layer = layer as f32;
+    PADDING + RESOURCE.y / 2.0 + layer * ROW
 }
 
 /// The rectangle of every node, with the picture's top-left corner at
@@ -67,32 +99,41 @@ fn widest(layout: &Layout) -> usize {
 /// them.
 #[must_use]
 pub fn place(layout: &Layout, origin: Pos2) -> HashMap<Node, Rect> {
-    let mut columns: HashMap<usize, usize> = HashMap::new();
-    for placed in layout.nodes() {
-        *columns.entry(placed.layer).or_default() += 1;
-    }
-    let widest = widest(layout);
+    let (columns, _) = columns(layout);
     layout
         .nodes()
         .iter()
         .map(|placed| {
-            let in_layer = columns.get(&placed.layer).copied().unwrap_or(0);
-            #[allow(
-                clippy::cast_precision_loss,
-                reason = "a map has far fewer than 2^23 nodes"
-            )]
-            let (shift, column, layer) = (
-                (widest - in_layer) as f32 * COLUMN / 2.0,
-                placed.position as f32,
-                placed.layer as f32,
-            );
-            let center = Pos2::new(
-                origin.x + PADDING + RESOURCE.x / 2.0 + shift + column * COLUMN,
-                origin.y + PADDING + RESOURCE.y / 2.0 + layer * ROW,
-            );
+            let center = origin + vec2(columns[placed.layer][placed.position], row(placed.layer));
             let rect = Rect::from_center_size(center, size(&placed.node));
             (placed.node.clone(), rect)
         })
+        .collect()
+}
+
+/// The places where edges pass between the nodes of a layer, as [`place`]
+/// for nodes: lines as high as a resource.
+#[must_use]
+pub fn bends(layout: &Layout, origin: Pos2) -> HashMap<Bend, Rect> {
+    let (columns, _) = columns(layout);
+    let mut bends = HashMap::new();
+    for edge in layout.edges() {
+        for w in &edge.via {
+            let center = origin + vec2(columns[w.layer][w.position], row(w.layer));
+            let rect = Rect::from_center_size(center, vec2(0.0, RESOURCE.y));
+            bends.insert((edge.from.clone(), edge.to.clone(), w.layer), rect);
+        }
+    }
+    bends
+}
+
+/// The places `edge` passes through, in order.
+#[must_use]
+pub fn through(edge: &Edge, bends: &HashMap<Bend, Rect>) -> Vec<Rect> {
+    edge.via
+        .iter()
+        .filter_map(|w| bends.get(&(edge.from.clone(), edge.to.clone(), w.layer)))
+        .copied()
         .collect()
 }
 
@@ -100,14 +141,10 @@ pub fn place(layout: &Layout, origin: Pos2) -> HashMap<Node, Rect> {
 /// map still gets a small empty area.
 #[must_use]
 pub fn picture_size(layout: &Layout) -> Vec2 {
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "a map has far fewer than 2^23 nodes"
-    )]
-    let (columns, layers) = (widest(layout) as f32, layout.layer_count().max(1) as f32);
+    let last = layout.layer_count().saturating_sub(1);
     vec2(
-        2.0 * PADDING + columns * COLUMN - GAP.x,
-        2.0 * PADDING + layers * ROW - GAP.y,
+        2.0 * PADDING + columns(layout).1,
+        row(last) + RESOURCE.y / 2.0 + PADDING,
     )
 }
 
@@ -123,6 +160,8 @@ pub struct GraphView {
     naming: Option<Naming>,
     /// Where each node is drawn while it glides to a new place.
     motion: Motion<Node>,
+    /// The same for the places edges pass through.
+    bends: Motion<Bend>,
     /// The search box, while it is open.
     search: Option<Search>,
 }
@@ -220,6 +259,7 @@ impl GraphView {
             self.naming = None;
             self.search = None;
             self.motion.reset();
+            self.bends.reset();
         }
         if ui.input_mut(|i| i.consume_shortcut(&FIND)) {
             self.open_search();
@@ -227,12 +267,18 @@ impl GraphView {
         let found = self.found(editor);
         let content = flow::bounds(picture_size(editor.layout()));
         let linking = self.linking.clone();
-        let motion = &mut self.motion;
+        let (motion, bends) = (&mut self.motion, &mut self.bends);
         let area = ui.available_rect_before_wrap();
         let (background, (mut actions, linking)) = self.canvas.show(ui, content, |ui| {
             let (now, animate) = (ui.input(|i| i.time), ui.style().animation_time > 0.0);
             let (frames, moving) = motion.update(&place(editor.layout(), Pos2::ZERO), now, animate);
-            if moving {
+            let targets = self::bends(editor.layout(), Pos2::ZERO);
+            let (bends, bending) = bends.update(&targets, now, animate);
+            let bends: HashMap<Bend, Rect> = bends
+                .into_iter()
+                .map(|(bend, frame)| (bend, frame.rect))
+                .collect();
+            if moving || bending {
                 ui.ctx().request_repaint();
             }
             let rects: HashMap<Node, Rect> = frames
@@ -249,6 +295,7 @@ impl GraphView {
                 ui,
                 editor,
                 &rects,
+                &bends,
                 hit.lit.as_ref().or(found.as_ref()),
                 &opacity,
             );
@@ -682,7 +729,7 @@ fn resource_response(
     response: &egui::Response,
     actions: &mut Vec<Action>,
 ) {
-    let (icon, status, _) = describe(&editor.status(id));
+    let (icon, status, _) = describe(&editor.status(id), editor);
     let resource = editor.map().find(id);
     let label = resource.map_or("", |r| r.label());
     let role = editor.role(id);
@@ -749,7 +796,15 @@ fn resource_response(
         }
     });
     if !response.dragged() {
-        response.clone().on_hover_text(summary);
+        response.clone().on_hover_ui(|ui| {
+            ui.label(summary);
+            // Computed only for the node under the pointer.
+            let lost = editor.lost_with(id);
+            if !lost.is_empty() {
+                let text = format!("if you lose it, you also lose: {}", editor.labels_of(&lost));
+                ui.colored_label(theme::tone(ui.visuals(), Tone::Warning), text);
+            }
+        });
     }
 }
 
@@ -832,12 +887,16 @@ fn draw_link(ui: &Ui, from: Rect, tip: Pos2) {
 /// Draws the edges, then the nodes over their ends. The edges of `hovered`
 /// are highlighted, so its prerequisites and what it unlocks stand out.
 ///
+/// `bends` holds the places long edges pass through. A route that cannot be
+/// taken in the scenario has a faint edge to its target.
+///
 /// `opacity` fades nodes that just appeared, and their edges; a node it
 /// does not list is opaque.
 pub fn draw(
     ui: &Ui,
     editor: &Editor,
     rects: &HashMap<Node, Rect>,
+    bends: &HashMap<Bend, Rect>,
     hovered: Option<&Node>,
     opacity: &HashMap<Node, f32>,
 ) {
@@ -854,14 +913,27 @@ pub fn draw(
             continue;
         };
         let lit = Some(&edge.from) == hovered || Some(&edge.to) == hovered;
+        let shut = match &edge.from {
+            Node::Route(id) => is_shut(editor, id),
+            Node::Resource(_) => false,
+        };
         let line = if lit {
             Stroke::new(2.5, accent)
+        } else if shut {
+            Stroke::new(1.5, quiet.gamma_multiply(0.4))
         } else {
             Stroke::new(1.5, quiet)
         };
         let mut painter = ui.painter().clone();
         painter.multiply_opacity(opaque(&edge.from).min(opaque(&edge.to)));
-        flow::edge(&painter, from, to, edge.reversed, line);
+        flow::edge_through(
+            &painter,
+            from,
+            &through(edge, bends),
+            to,
+            edge.reversed,
+            line,
+        );
     }
 
     for (node, rect) in rects {
@@ -886,7 +958,7 @@ fn resource_card(
     lit: bool,
 ) {
     let visuals = ui.visuals();
-    let (icon, _, tone) = describe(&editor.status(id));
+    let (icon, _, tone) = describe(&editor.status(id), editor);
     let color = theme::tone(visuals, tone);
     let label = editor.map().find(id).map_or("", |r| r.label());
     let round = CornerRadius::same(8);
@@ -948,8 +1020,35 @@ fn resource_card(
     );
 }
 
+/// Whether the scenario says `route` cannot be taken, or may not be.
+#[must_use]
+pub fn is_shut(editor: &Editor, route: &RouteId) -> bool {
+    editor
+        .route_state(route)
+        .is_some_and(|(state, _)| state != RouteState::Open)
+}
+
+/// The outline of a fully round box, from its top right corner clockwise and
+/// back to it.
+fn pill_outline(rect: Rect) -> Vec<Pos2> {
+    const STEPS: u8 = 16;
+    let radius = rect.height() / 2.0;
+    let (left, right) = (rect.left() + radius, rect.right() - radius);
+    let mut points = Vec::new();
+    for (x, start) in [(right, -0.25), (left, 0.25)] {
+        for step in 0..=STEPS {
+            let turn = start + 0.5 * f32::from(step) / f32::from(STEPS);
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+            points.push(Pos2::new(x, rect.center().y) + radius * vec2(cos, sin));
+        }
+    }
+    points.extend(points.first().copied());
+    points
+}
+
 /// A route: fully round, so it looks different from a resource even
-/// without color.
+/// without color. A dashed outline says that the scenario closes it, or may;
+/// a sign on its corner, that it goes in a circle.
 fn route_pill(
     ui: &Ui,
     painter: &egui::Painter,
@@ -971,40 +1070,97 @@ fn route_pill(
     } else {
         visuals.widgets.noninteractive.bg_stroke
     };
-    painter.rect(
-        rect,
-        round,
-        visuals.faint_bg_color,
-        border,
-        StrokeKind::Inside,
-    );
+    let state = editor.route_state(id).map(|(state, _)| state);
+    let tone = match state {
+        Some(RouteState::Closed) => Some(Tone::Bad),
+        Some(RouteState::Unknown) => Some(Tone::Warning),
+        Some(RouteState::Open) | None => None,
+    };
+    if let (Some(tone), false) = (tone, lit) {
+        painter.rect_filled(rect, round, visuals.faint_bg_color);
+        let line = Stroke::new(1.5, theme::tone(visuals, tone));
+        painter.extend(Shape::dashed_line(
+            &pill_outline(rect.shrink(0.75)),
+            line,
+            5.0,
+            4.0,
+        ));
+    } else {
+        painter.rect(
+            rect,
+            round,
+            visuals.faint_bg_color,
+            border,
+            StrokeKind::Inside,
+        );
+    }
     flow::wrapped_text(
         painter,
         rect.center(),
         Align2::CENTER_CENTER,
         if label.is_empty() { id.as_str() } else { label },
         FontId::proportional(11.0),
-        visuals.text_color(),
+        if tone == Some(Tone::Bad) {
+            visuals.weak_text_color()
+        } else {
+            visuals.text_color()
+        },
         ROUTE_TEXT,
         2,
     );
+    if editor.circular().iter().any(|found| found.route() == id) {
+        let color = theme::tone(visuals, Tone::Warning);
+        let corner = rect.right_top() + vec2(-14.0, 2.0);
+        painter.circle(corner, 9.0, visuals.window_fill, Stroke::new(1.0, color));
+        flow::text(
+            painter,
+            corner,
+            Align2::CENTER_CENTER,
+            "⚠",
+            FontId::proportional(11.0),
+            color,
+        );
+    }
+}
+
+/// Why a route that goes in a circle does not help.
+#[must_use]
+pub fn circle(editor: &Editor, found: &BlockedRoute) -> String {
+    let target = editor.label_of(found.target());
+    format!(
+        "goes in a circle: it needs {}, which depends on {target} itself",
+        editor.labels_of(found.missing())
+    )
 }
 
 fn route_summary(editor: &Editor, id: &RouteId) -> String {
     match editor.map().find_route(id) {
         Some(route) => {
-            let needs: Vec<&str> = route
-                .prerequisites()
-                .iter()
-                .map(ResourceId::as_str)
-                .collect();
-            format!(
+            let mut summary = format!(
                 "{}: {}\nreaches {} with all of: {}",
                 id.as_str(),
                 route.label(),
-                route.target().as_str(),
-                needs.join(", ")
-            )
+                editor.label_of(route.target()),
+                editor.labels_of(route.prerequisites())
+            );
+            match editor.route_state(id) {
+                Some((RouteState::Open, _)) => summary.push_str("\nopen in this scenario"),
+                Some((RouteState::Unknown, missing)) => {
+                    let _ = write!(
+                        summary,
+                        "\nnot known to be open: no documented way to {}",
+                        editor.labels_of(missing)
+                    );
+                }
+                Some((RouteState::Closed, missing)) => {
+                    let _ = write!(summary, "\nclosed: missing {}", editor.labels_of(missing));
+                }
+                None => {}
+            }
+            if let Some(found) = editor.circular().iter().find(|found| found.route() == id) {
+                let _ = write!(summary, "\n⚠ {}", circle(editor, found));
+            }
+            summary
         }
         None => id.as_str().to_string(),
     }
@@ -1068,10 +1224,31 @@ mod tests {
             rects[&resource("b")],
             rects[&resource("c")],
         );
-        assert!(((b.center().x - a.center().x).abs() - COLUMN).abs() < 0.01);
+        assert!(((b.center().x - a.center().x).abs() - RESOURCE.x - GAP.x).abs() < 0.01);
         assert!((c.center().x - f32::midpoint(a.center().x, b.center().x)).abs() < 0.01);
         let size = picture_size(editor.layout());
         assert!(size.x >= a.max.x.max(b.max.x) && size.y >= a.max.y);
+    }
+
+    #[test]
+    fn long_edges_pass_beside_the_nodes_of_every_layer() {
+        let mut editor = Editor::default();
+        for template in ["email", "bank", "cloud"] {
+            let template = crate::templates::find(template).expect("template");
+            editor.apply_template(template).unwrap();
+        }
+        let rects = place(editor.layout(), Pos2::ZERO);
+        let bends = bends(editor.layout(), Pos2::ZERO);
+        assert!(!bends.is_empty(), "the example has edges that skip layers");
+        for (bend, place) in &bends {
+            let near = place.expand2(vec2(GAP.x / 2.0, 0.0));
+            for (node, rect) in &rects {
+                assert!(!near.intersects(*rect), "{bend:?} runs into {node:?}");
+            }
+        }
+        for edge in editor.layout().edges() {
+            assert_eq!(through(edge, &bends).len(), edge.via.len());
+        }
     }
 
     #[test]
@@ -1098,7 +1275,10 @@ mod tests {
         let phone = ResourceId::new("phone".to_string()).unwrap();
         editor.cycle_role(&phone);
         assert_eq!(editor.role(&phone), Role::Initial);
-        assert_eq!(describe(&editor.status(&resource_id("email"))).0, "✔");
+        assert_eq!(
+            describe(&editor.status(&resource_id("email")), &editor).0,
+            "✔"
+        );
     }
 
     #[test]
@@ -1114,7 +1294,15 @@ mod tests {
                 let mut actions = Vec::new();
                 let hit = interact(ui, &rects, &editor, None, &mut actions);
                 assert!(actions.is_empty() && hit.linking.is_none());
-                draw(ui, &editor, &rects, hit.lit.as_ref(), &HashMap::new());
+                let bends = bends(editor.layout(), Pos2::ZERO);
+                draw(
+                    ui,
+                    &editor,
+                    &rects,
+                    &bends,
+                    hit.lit.as_ref(),
+                    &HashMap::new(),
+                );
             });
             output.textures_delta.clear();
         }

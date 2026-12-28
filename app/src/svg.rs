@@ -13,10 +13,10 @@ use eframe::egui::{Color32, Rect, Visuals};
 use opsecmap::Node;
 
 use crate::editor::Editor;
-use crate::graph::{picture_size, place};
+use crate::editor::RouteState;
+use crate::graph::{bends, circle, is_shut, picture_size, place, through};
 use crate::panels::describe;
-use crate::theme;
-use egui_rflow::curve;
+use crate::theme::{self, Tone};
 
 const BACKGROUND: &str = "#ffffff";
 const CARD: &str = "#ffffff";
@@ -36,6 +36,7 @@ pub fn picture(editor: &Editor) -> String {
     let layout = editor.layout();
     let size = picture_size(layout);
     let rects = place(layout, eframe::egui::Pos2::ZERO);
+    let bends = bends(layout, eframe::egui::Pos2::ZERO);
     let light = Visuals::light();
     let mut svg = String::new();
     let _ = write!(
@@ -52,29 +53,41 @@ pub fn picture(editor: &Editor) -> String {
         let (Some(&from), Some(&to)) = (rects.get(&edge.from), rects.get(&edge.to)) else {
             continue;
         };
-        let [a, b, c, d] = curve(from, to, edge.reversed);
+        let mut path = String::new();
+        let mut d = to.center_top();
+        for [a, b, c, end] in egui_rflow::path(from, &through(edge, &bends), to, edge.reversed) {
+            if path.is_empty() {
+                let _ = write!(path, "M{} {}", n(a.x), n(a.y));
+            }
+            let _ = write!(
+                path,
+                " C{} {} {} {} {} {}",
+                n(b.x),
+                n(b.y),
+                n(c.x),
+                n(c.y),
+                n(end.x),
+                n(end.y)
+            );
+            d = end;
+        }
         let dash = if edge.reversed {
             " stroke-dasharray=\"6 4\""
         } else {
             ""
         };
+        let faint = match &edge.from {
+            Node::Route(id) if is_shut(editor, id) => " opacity=\"0.4\"",
+            _ => "",
+        };
         let _ = writeln!(
             svg,
-            "<path d=\"M{} {} C{} {} {} {} {} {}\" fill=\"none\" stroke=\"{EDGE}\" \
-             stroke-width=\"1.5\"{dash}/>",
-            n(a.x),
-            n(a.y),
-            n(b.x),
-            n(b.y),
-            n(c.x),
-            n(c.y),
-            n(d.x),
-            n(d.y),
+            "<path d=\"{path}\" fill=\"none\" stroke=\"{EDGE}\" stroke-width=\"1.5\"{dash}{faint}/>",
         );
         let back = if edge.reversed { 9.0 } else { -9.0 };
         let _ = writeln!(
             svg,
-            "<polygon points=\"{},{} {},{} {},{}\" fill=\"{EDGE}\"/>",
+            "<polygon points=\"{},{} {},{} {},{}\" fill=\"{EDGE}\"{faint}/>",
             n(d.x),
             n(d.y),
             n(d.x - 5.0),
@@ -92,13 +105,31 @@ pub fn picture(editor: &Editor) -> String {
         match &placed.node {
             Node::Resource(id) => {
                 let label = editor.map().find(id).map_or("", |r| r.label());
-                let (icon, status, tone) = describe(&editor.status(id));
+                let (icon, status, tone) = describe(&editor.status(id), editor);
                 let color = hex(theme::tone(&light, tone));
                 resource(&mut svg, rect, id.as_str(), label, icon, &status, &color);
             }
             Node::Route(id) => {
                 let label = editor.map().find_route(id).map_or("", |r| r.label());
-                route(&mut svg, rect, id.as_str(), label);
+                let line = match editor.route_state(id) {
+                    Some((RouteState::Closed, _)) => Some(Tone::Bad),
+                    Some((RouteState::Unknown, _)) => Some(Tone::Warning),
+                    Some((RouteState::Open, _)) | None => None,
+                }
+                .map(|tone| hex(theme::tone(&light, tone)));
+                let warning = editor
+                    .circular()
+                    .iter()
+                    .find(|found| found.route() == id)
+                    .map(|found| circle(editor, found));
+                route(
+                    &mut svg,
+                    rect,
+                    id.as_str(),
+                    label,
+                    line.as_deref(),
+                    warning.as_deref(),
+                );
             }
         }
     }
@@ -125,8 +156,7 @@ fn resource(
          <path d=\"M{} {} V{} H{} A8 8 0 0 1 {} {} V{} A8 8 0 0 1 {} {} Z\" \
          fill=\"{color}\"/>\n\
          <circle cx=\"{}\" cy=\"{}\" r=\"11\" fill=\"{color}\" fill-opacity=\"0.18\"/>\n\
-         <text x=\"{}\" y=\"{}\" font-size=\"13\" fill=\"{color}\" text-anchor=\"middle\" \
-         dominant-baseline=\"central\">{}</text>\n\
+         {}\n\
          <text x=\"{}\" y=\"{}\" font-family=\"{MONO}\" font-size=\"12\" fill=\"{TEXT}\" \
          dominant-baseline=\"central\">{}</text>\n\
          <text x=\"{}\" y=\"{}\" font-size=\"11\" fill=\"{WEAK}\" \
@@ -148,9 +178,7 @@ fn resource(
         n(y),
         n(x + 24.0),
         n(y + h / 2.0),
-        n(x + 24.0),
-        n(y + h / 2.0),
-        escape(icon),
+        icon_shape(icon, x + 24.0, y + h / 2.0, color),
         n(x + 42.0),
         n(y + 14.0),
         escape(&rows(id, 16, 1).concat()),
@@ -160,15 +188,62 @@ fn resource(
     );
 }
 
+/// A status icon as shapes, centered on `x` and `y`: the fonts of whoever
+/// opens the picture may not have it.
+fn icon_shape(icon: &str, x: f32, y: f32, color: &str) -> String {
+    let at = format!(
+        "transform=\"translate({} {})\" stroke=\"{color}\" stroke-width=\"2\" \
+         stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"",
+        n(x),
+        n(y)
+    );
+    let shape = match icon {
+        "✔" => "M-4.5 0.5 L-1.5 3.5 L4.5 -3.5",
+        "✖" => "M-3.5 -3.5 L3.5 3.5 M3.5 -3.5 L-3.5 3.5",
+        // A ring, a shaft and two teeth.
+        "🔑" => "M0.5 0 A3 3 0 1 0 0.5 0.01 M0.5 0 H6 V2.5 M3.5 0 V2",
+        // No entry: a ring and a bar.
+        "⛔" => "M5.5 0 A5.5 5.5 0 1 0 5.5 0.01 M-2.5 0 H2.5",
+        // A question mark is in every font.
+        _ => {
+            return format!(
+                "<text x=\"{}\" y=\"{}\" font-size=\"13\" fill=\"{color}\" \
+                 text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+                n(x),
+                n(y),
+                escape(icon)
+            )
+        }
+    };
+    format!("<path {at} d=\"{shape}\"/>")
+}
+
 /// A route: a pill with its label on up to two rows, or its ID if it has none.
-fn route(svg: &mut String, rect: Rect, id: &str, label: &str) {
+/// `line` is the color of a route the scenario closes, drawn dashed, and
+/// `warning` says why a route goes in a circle.
+fn route(
+    svg: &mut String,
+    rect: Rect,
+    id: &str,
+    label: &str,
+    line: Option<&str>,
+    warning: Option<&str>,
+) {
+    let border = line.map_or_else(
+        || format!("stroke=\"{BORDER}\""),
+        |color| format!("stroke=\"{color}\" stroke-width=\"1.5\" stroke-dasharray=\"5 4\""),
+    );
+    let mut title = format!("{id}: {label}");
+    if let Some(warning) = warning {
+        let _ = write!(title, "\n{warning}");
+    }
     let rows = rows(if label.is_empty() { id } else { label }, 24, 2);
     let _ = write!(
         svg,
         "<g>\n<title>{}</title>\n\
          <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{ROUTE_FILL}\" \
-         stroke=\"{BORDER}\"/>\n",
-        escape(&format!("{id}: {label}")),
+         {border}/>\n",
+        escape(&title),
         n(rect.min.x),
         n(rect.min.y),
         n(rect.width()),
@@ -186,6 +261,17 @@ fn route(svg: &mut String, rect: Rect, id: &str, label: &str) {
             escape(row),
         );
         y += ROW;
+    }
+    if warning.is_some() {
+        let color = hex(theme::tone(&Visuals::light(), Tone::Warning));
+        let _ = writeln!(
+            svg,
+            "<path transform=\"translate({} {})\" d=\"M0 -8 L9 7 H-9 Z M0 -3 V2 M0 4.4 V4.6\" \
+             fill=\"{BACKGROUND}\" stroke=\"{color}\" stroke-width=\"1.5\" \
+             stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+            n(rect.right() - 14.0),
+            n(rect.top() + 2.0),
+        );
     }
     svg.push_str("</g>\n");
 }
@@ -253,7 +339,7 @@ fn escape(text: &str) -> String {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::{escape, picture, rows};
-    use crate::editor::Editor;
+    use crate::editor::{Editor, Role};
     use opsecmap::ResourceId;
 
     fn example() -> Editor {
@@ -283,6 +369,32 @@ mod tests {
             "phone to login to email"
         );
         assert!(svg.contains(">Test login<"));
+    }
+
+    #[test]
+    fn closed_and_circular_routes_are_marked() {
+        let mut editor = example();
+        let id = |name: &str| ResourceId::new(name.to_string()).expect("valid ID");
+        assert!(!picture(&editor).contains("stroke-dasharray"));
+
+        editor
+            .add_route("reset", "phone", &[id("email")], "Test reset")
+            .expect("add must work");
+        editor
+            .add_resource("key", "Test key")
+            .expect("add must work");
+        editor
+            .add_route("by-key", "phone", &[id("key")], "Test key route")
+            .expect("add must work");
+        editor.set_role(&id("key"), Role::Excluded);
+        editor.set_role(&id("email"), Role::Initial);
+        let svg = picture(&editor);
+        assert!(svg.contains("stroke-dasharray=\"5 4\""), "by-key is closed");
+        assert!(svg.contains("goes in a circle: it needs Test &lt;email&gt;"));
+        // Icons are shapes: a font without them must not matter.
+        for icon in ["✔", "✖", "🔑", "⛔", "⚠"] {
+            assert!(!svg.contains(icon), "{icon} is text");
+        }
     }
 
     #[test]

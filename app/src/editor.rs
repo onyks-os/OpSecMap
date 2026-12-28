@@ -11,8 +11,8 @@
 use std::collections::HashMap;
 
 use opsecmap::{
-    layout, DependencyMap, DocumentationCoverage, Evaluation, Layout, Resource, ResourceId,
-    ResourceStatus, Route, RouteId, Scenario,
+    circular_routes, layout, losses, lost_with, BlockedRoute, DependencyMap, DocumentationCoverage,
+    Evaluation, Layout, Loss, Resource, ResourceId, ResourceStatus, Route, RouteId, Scenario,
 };
 
 use crate::templates::{self, Template};
@@ -42,6 +42,17 @@ impl Role {
     }
 }
 
+/// Whether a route can be taken in the current scenario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteState {
+    /// Everything it needs is accessible.
+    Open,
+    /// Something it needs may not be: its documentation is not complete.
+    Unknown,
+    /// Something it needs is lost or not accessible.
+    Closed,
+}
+
 /// The map, the scenario's roles, and what follows from them.
 #[derive(Debug)]
 pub struct Editor {
@@ -49,6 +60,10 @@ pub struct Editor {
     /// Resources not in this table are [`Role::NotAssumed`].
     roles: HashMap<ResourceId, Role>,
     layout: Layout,
+    /// The routes that go in a circle: see [`circular_routes`].
+    circular: Vec<BlockedRoute>,
+    /// For each resource available at the start, what losing it would cost.
+    losses: Vec<Loss>,
     /// The scenario built from the roles, and its evaluation. `Evaluation`
     /// owns its data, so it can live next to the map; only the
     /// `ResourceStatus` values it hands out borrow from it. `None` only if
@@ -98,6 +113,8 @@ impl Editor {
     pub fn with_map(map: DependencyMap) -> Self {
         let mut editor = Editor {
             layout: layout(&map),
+            circular: circular_routes(&map),
+            losses: Vec::new(),
             map,
             roles: HashMap::new(),
             evaluated: None,
@@ -135,6 +152,69 @@ impl Editor {
             Some((scenario, evaluation)) => evaluation.status(scenario, id),
             None => ResourceStatus::Undetermined,
         }
+    }
+
+    /// Whether `route` can be taken, and the prerequisites that say no. `None`
+    /// while the scenario starts from nothing: every route would be closed.
+    #[must_use]
+    pub fn route_state(&self, route: &RouteId) -> Option<(RouteState, Vec<&ResourceId>)> {
+        let route = self.map.find_route(route)?;
+        let (scenario, _) = self.evaluated.as_ref()?;
+        if scenario.initially_available().is_empty() {
+            return None;
+        }
+        let mut state = RouteState::Open;
+        let mut missing = Vec::new();
+        for id in route.prerequisites() {
+            match self.status(id) {
+                ResourceStatus::AvailableAtStart | ResourceStatus::AccessibleVia(_) => continue,
+                ResourceStatus::Undetermined if state == RouteState::Open => {
+                    state = RouteState::Unknown;
+                }
+                ResourceStatus::Undetermined => {}
+                ResourceStatus::Excluded | ResourceStatus::NotAccessible => {
+                    state = RouteState::Closed;
+                }
+            }
+            missing.push(id);
+        }
+        Some((state, missing))
+    }
+
+    /// The routes that go in a circle, each with the prerequisites that
+    /// depend on its own target.
+    #[must_use]
+    pub fn circular(&self) -> &[BlockedRoute] {
+        &self.circular
+    }
+
+    /// The resources available at the start, each with what stops being
+    /// accessible if it is lost too.
+    #[must_use]
+    pub fn losses(&self) -> &[Loss] {
+        &self.losses
+    }
+
+    /// What stops being accessible if `id` is lost too.
+    #[must_use]
+    pub fn lost_with(&self, id: &ResourceId) -> Vec<ResourceId> {
+        self.evaluated
+            .as_ref()
+            .and_then(|(scenario, _)| lost_with(&self.map, scenario, id).ok())
+            .unwrap_or_default()
+    }
+
+    /// The labels of `ids`, separated by commas.
+    #[must_use]
+    pub fn labels_of<'a>(&'a self, ids: impl IntoIterator<Item = &'a ResourceId>) -> String {
+        let labels: Vec<&str> = ids.into_iter().map(|id| self.label_of(id)).collect();
+        labels.join(", ")
+    }
+
+    /// The label of route `id`, or the ID itself if it is not in the map.
+    #[must_use]
+    pub fn route_label_of<'a>(&'a self, id: &'a RouteId) -> &'a str {
+        self.map.find_route(id).map_or(id.as_str(), Route::label)
     }
 
     #[must_use]
@@ -217,8 +297,7 @@ impl Editor {
         }
         self.version = snapshot.version;
         self.error = None;
-        self.layout = layout(&self.map);
-        self.refresh();
+        self.rebuild();
     }
 
     /// Replaces the map with an opened one, and clears the scenario.
@@ -584,8 +663,7 @@ impl Editor {
                 self.last_version += 1;
                 self.version = self.last_version;
                 self.error = None;
-                self.layout = layout(&self.map);
-                self.refresh();
+                self.rebuild();
                 Ok(())
             }
             Err(message) => {
@@ -595,6 +673,13 @@ impl Editor {
                 Err(message)
             }
         }
+    }
+
+    /// Computes again everything that follows from the map.
+    fn rebuild(&mut self) {
+        self.layout = layout(&self.map);
+        self.circular = circular_routes(&self.map);
+        self.refresh();
     }
 
     /// Builds the scenario from the roles, in map order, and evaluates it.
@@ -623,6 +708,11 @@ impl Editor {
                 None
             }
         };
+        self.losses = self
+            .evaluated
+            .as_ref()
+            .and_then(|(scenario, _)| losses(&self.map, scenario).ok())
+            .unwrap_or_default();
     }
 }
 
@@ -670,7 +760,7 @@ mod tests {
         from_json, to_json, DocumentationCoverage, ResourceId, ResourceStatus, RouteId,
     };
 
-    use super::{slug, Editor, Role};
+    use super::{slug, Editor, Role, RouteState};
 
     fn id(value: &str) -> ResourceId {
         ResourceId::new(value.to_string()).expect("test ID must be valid")
@@ -696,6 +786,60 @@ mod tests {
                 .expect("test route must be added");
         }
         editor
+    }
+
+    #[test]
+    fn a_route_is_open_closed_or_not_known() {
+        let mut editor = example();
+        let (login, recovery) = (
+            RouteId::new("email-login".to_string()).expect("valid ID"),
+            RouteId::new("email-recovery".to_string()).expect("valid ID"),
+        );
+        assert_eq!(editor.route_state(&login), None, "nothing assumed yet");
+
+        editor.set_role(&id("password-store"), Role::Initial);
+        editor.set_role(&id("phone"), Role::Initial);
+        assert_eq!(editor.route_state(&login), Some((RouteState::Open, vec![])));
+        assert_eq!(
+            editor.route_state(&recovery),
+            Some((RouteState::Unknown, vec![&id("recovery-sheet")]))
+        );
+
+        editor.set_role(&id("phone"), Role::Excluded);
+        assert_eq!(
+            editor.route_state(&login),
+            Some((RouteState::Closed, vec![&id("phone")]))
+        );
+    }
+
+    #[test]
+    fn losses_follow_the_scenario_and_circles_follow_the_map() {
+        let mut editor = example();
+        editor.set_role(&id("password-store"), Role::Initial);
+        editor.set_role(&id("phone"), Role::Initial);
+        assert_eq!(
+            editor.losses(),
+            [
+                (id("password-store"), vec![id("email"), id("bank")]),
+                (id("phone"), vec![id("email"), id("bank")]),
+            ]
+        );
+        editor.set_role(&id("recovery-sheet"), Role::Initial);
+        assert_eq!(editor.lost_with(&id("phone")), [id("bank")]);
+        assert_eq!(editor.circular(), []);
+
+        // The sheet can only be had again through the email it recovers.
+        editor
+            .add_route("sheet-reset", "recovery-sheet", &[id("email")], "Test")
+            .expect("test route must be added");
+        let circular: Vec<&str> = editor
+            .circular()
+            .iter()
+            .map(|c| c.route().as_str())
+            .collect();
+        assert_eq!(circular, ["email-recovery"]);
+        assert!(editor.undo());
+        assert_eq!(editor.circular(), []);
     }
 
     #[test]
