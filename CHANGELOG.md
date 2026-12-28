@@ -16,15 +16,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The documentation is online at <https://onyks-os.github.io/opsecmap/>, and
   each release updates it.
+- A warning for routes that go in a circle: they need something that only the
+  account they recover can give back, such as a recovery email that is itself
+  recovered through the main one. The app marks them in the graph and in the
+  result, even while everything works; the `evaluate` command prints them.
+  In the library: `circular_routes`.
+- **If you lost one more thing**, in the app's result: for each thing you have,
+  what you would lose with it. The tooltip of any resource says it too. In the
+  library: `losses` and `lost_with`.
+- The graph shows which routes the scenario closes, with a dashed outline and a
+  faint arrow; the tooltip says what is missing.
 
 ### Changed
 
 - The graph's text is sharp at every zoom, and shows more: a route's name has
   two rows instead of 18 letters, and names are cut only where the box ends.
   The exported SVG picture follows.
+- Arrows go around the boxes in their way instead of behind them. In the
+  library, `Edge` has a new field `via`, with the places kept for it.
+- The app's side panel starts with the scenario and the result, shows names
+  instead of IDs, which appear on hover, and fits its width.
+- The layout of a map with 500 resources takes half a millisecond instead of
+  34, and the undo history a third of the memory.
 
 ### Fixed
 
+- The icons in the exported SVG picture are shapes: a viewer without the right
+  font showed some of them empty.
 - The automatic check of a published release failed on a correct release: given a
   relative folder, it looked for the crate in the wrong place.
 

@@ -108,7 +108,7 @@ It refuses, and leaves the current map unchanged, when the file:
 ## Evaluation report
 
 `evaluate` prints the scenario's assumptions, one line per resource in map order,
-then the blocked routes:
+then the blocked routes and any warning:
 
 ```text
 Initial: password-store; excluded: none
@@ -127,6 +127,14 @@ email-recovery -> email: missing recovery-sheet
 | `accessible via <route>` | A documented route works; it is the route chosen as explanation, not necessarily the only one. |
 | `not accessible with the documented procedures` | No documented route works and coverage is `complete`. This holds for this map only. |
 | `undetermined: documentation incomplete or not declared` | No documented route works, but coverage is `unknown` or `incomplete`. |
+
+A route that goes in a circle gets a warning at the end, in any scenario. It
+needs something that, by the routes in the map, only its own target can give
+back, so it is no help once access is lost:
+
+```text
+Warning: email-reset cannot recover email: it needs recovery-email, which depends on email itself
+```
 
 Blocked routes are listed only for targets that remain unresolved, with the
 prerequisites still missing. `Blocked routes: none` means there are none.

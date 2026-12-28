@@ -204,6 +204,17 @@ even when the map contains cycles. Witness selection and result ordering are
 deterministic. Exhaustive enumeration and optimization of recovery plans are
 outside the initial contract.
 
+### Weak points
+
+Two questions are answered from the same rule, before anything is lost:
+
+- `lost_with` and `losses` compare the accessible set of a scenario with the one
+  where one more resource is excluded.
+- `circular_routes` finds the routes whose prerequisites are accessible with
+  their target at hand and not without it, taking every resource that no route
+  reaches as available. It is about the map, not a scenario, and as good as the
+  map: a way in that is not written down cannot count.
+
 For unsuccessful routes to unresolved, non-excluded targets, the evaluator records
 missing prerequisites. It also records each resource's documentation coverage,
 but does not combine it with access; interpretation belongs to presentation (see

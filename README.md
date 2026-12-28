@@ -13,17 +13,17 @@ Map how your accounts depend on each other, and see what you can still reach aft
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-green?style=for-the-badge" alt="AGPL-3.0-or-later license"></a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/web/assets/app-dark.png">
-  <img src="docs/web/assets/app-light.png" alt="The OpSecMap desktop app: lists of resources and routes on the left, and on the right a graph of an email and a bank account with the phone marked as lost. The email and the bank stay reachable through other routes; the authenticator app is marked undetermined.">
-</picture>
+<p align="center">
+  <img src="docs/web/assets/demo.gif" width="860" alt="Animation of a fictional map with the ways into one email account. The phone is lost, and the email still opens with a new SIM or a printed backup code. The ID is stolen too: only the backup code is left. Without the code, the email is locked out, although the password is still there.">
+</p>
 
-<p align="center"><em>A fictional map after losing the phone: email and bank are still reachable (green) through other routes; the phone is lost (red).</em></p>
+<p align="center"><em>The desktop app on a fictional map. Green is within reach; red and dashed is closed or lost.</em></p>
 
 ## What it does
 
 - **Map your accounts and devices** as resources, and the ways into each one as routes. A route can need several things at once (password manager **and** phone); several routes to the same account are alternatives.
 - **Ask "what if"**: mark what you still have and what you lost, and every resource turns green, red or yellow. A blocked route lists exactly what it is missing.
+- **Find the weak points** while everything still works: what you would lose together with each thing you have, and recovery routes that go in a circle, such as a recovery email that depends on the account it should recover.
 - **Start in minutes** from templates for common accounts and devices (email, bank, phone, password manager…), then rename and adjust.
 - **Keep it private**: maps are saved encrypted with a password (Argon2id + XChaCha20-Poly1305). Nothing leaves your computer.
 
@@ -35,6 +35,13 @@ It describes the routes you wrote down. It does not contact providers or check t
 ## Try it
 
 **Desktop app (Linux):** download `opsecmap-app-0.1.0.flatpak` from the [latest release](https://github.com/onyks-os/OpSecMap/releases/latest) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/web/assets/app-dark.png">
+  <img src="docs/web/assets/app-light.png" alt="The OpSecMap desktop app: the scenario and its result on the left, and on the right a graph of an email and a bank account with the phone marked as lost. The email and the bank stay reachable through other routes; the authenticator app is marked undetermined.">
+</picture>
+
+<p align="center"><em>A fictional map after losing the phone: email and bank are still reachable (green) through other routes; the phone is lost (red).</em></p>
 
 **Command line**: a `.deb`, `.rpm`, Arch package or Flatpak from the same release, or with Rust 1.88 or later:
 
@@ -59,7 +66,7 @@ password manager + phone ── login ────┐
 offline recovery sheet ── recovery ───┘
 ```
 
-Login needs **both** the password manager and the phone; recovery is an alternative. Starting from what you still have, the evaluator applies every route it can, again and again, until nothing new becomes reachable. A cycle alone never creates access. The [architecture](docs/architecture.md) explains the model and its limits.
+Login needs **both** the password manager and the phone; recovery is an alternative. Starting from what you still have, the evaluator applies every route it can, again and again, until nothing new becomes reachable. A cycle alone never creates access, and routes that only work in a circle get a warning. The [architecture](docs/architecture.md) explains the model and its limits.
 
 ## Documentation
 

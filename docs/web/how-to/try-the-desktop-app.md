@@ -47,8 +47,11 @@ To build it from source instead, see
    click moves a resource to the next role.
 5. The **Result** on the left says the email is accessible through the
    recovery sheet, and lists the other route as blocked by the missing phone.
-   The graph shows the same with icons; the text and the icons never rely on
-   color alone.
+   The graph shows the same: each resource has an icon, and a closed route a
+   dashed outline. Hover over it to read what it is missing.
+6. Under **If you lost one more thing**, the result lists what else you would
+   lose with each thing you still have. Here everything rests on the recovery
+   sheet.
 
 To start faster, pick a template instead: an empty map shows buttons such as
 **Email account** and **Bank account**, and the **Add** menu has all of them.
@@ -81,6 +84,15 @@ or put in a document; SVG opens in any web browser. Like the JSON export, it
 is not encrypted, and the app says so before writing it. If the map has unsaved changes, opening
 another one or starting a new one asks first.
 
+### Routes that go in a circle
+
+A recovery email that you can only recover through the main email is no way
+back in: the two wait for each other. Nothing shows it while everything works,
+so the app looks for these routes in every map. It marks them with ⚠ in the
+graph and explains them in the **Result**. To fix one, add an independent way
+in, such as a printed backup code. The warning only knows the routes in the
+map: it goes away if you add another way into the recovery email.
+
 ## Use it from the keyboard
 
 Every action is a button, menu or form field reachable with the Tab key, and
@@ -109,7 +121,7 @@ before, and Escape closes the box.
 
 While you type in a text field, the keys act on the text instead: there
 Ctrl+Z undoes typing, and F is a letter. The menus show the same keys next
-to their items. The **Resources**, **Routes**, **Scenario** and **Result**
+to their items. The **Scenario**, **Result**, **Resources** and **Routes**
 sections hold the same information as text, and add or remove anything the
 graph can.
 
