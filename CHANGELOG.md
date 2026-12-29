@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **If you lost one more thing**, in the app's result: for each thing you have,
   what you would lose with it. The tooltip of any resource says it too. In the
   library: `losses` and `lost_with`.
+- Two guided examples to try before drawing a map, on the start screen and under
+  **File** › **Open an example**: a phone that holds both the authenticator and
+  the email app, and two emails that can only recover each other.
+- **What to do**, in the app: a checklist in plain words of what to add so that
+  one loss does not lock you out. `evaluate` prints it as `To do` lines. In the
+  library: `suggestions`.
+- The start screen and the save dialog also say that the encryption has no
+  independent review yet, and to use made-up maps only.
 - **Export emergency sheet…**, in the app: a page to print that says, for each
   thing you have, what to do if you lose it, step by step, with the other ways
   to try and what has no way back. In the library: `recovery_plan`.

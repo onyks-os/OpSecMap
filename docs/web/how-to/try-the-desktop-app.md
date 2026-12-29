@@ -32,6 +32,21 @@ or save a map, the system's file dialog grants access to that one file only.
 To build it from source instead, see
 [`app/README.md`](https://github.com/onyks-os/OpSecMap/blob/main/app/README.md).
 
+## See an example first
+
+An empty map offers two made-up examples, also under **File** › **Open an
+example**. Each takes less than a minute: press the button in the bar at the
+top, and watch the graph.
+
+- **You lose your phone**: the authenticator and the email app are on the same
+  phone. Knowing the password is not enough any more, and the bank, which
+  confirms by email, closes too.
+- **Two emails in a circle**: the recovery email can only be recovered through
+  the main one.
+
+Both end with the fix. **Hide these steps** leaves the example on screen, to
+change it as you like.
+
 ## A first map in five minutes
 
 1. Double-click the empty graph area and name a resource `Test email`. Do
@@ -49,7 +64,11 @@ To build it from source instead, see
    recovery sheet, and lists the other route as blocked by the missing phone.
    The graph shows the same: each resource has an icon, and a closed route a
    dashed outline. Hover over it to read what it is missing.
-6. Under **If you lost one more thing**, the result lists what else you would
+6. **What to do**, above the result, is the short answer: a list of what to add,
+   in plain words. Here it asks for another way into the email, because losing
+   the recovery sheet would lock you out. An item goes away when the map has
+   what it asks for.
+7. Under **If you lost one more thing**, the result lists what else you would
    lose with each thing you still have. Here everything rests on the recovery
    sheet.
 

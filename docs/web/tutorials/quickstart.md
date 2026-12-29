@@ -48,6 +48,7 @@ password-store (Test password manager): undetermined: documentation incomplete o
 phone (Test phone): excluded by the scenario
 recovery-sheet (Test recovery sheet): available at start
 Blocked routes: none
+To do: add a way into email that survives losing recovery-sheet
 
 Scenario: Only password manager
 Initial: password-store; excluded: none
@@ -57,13 +58,15 @@ phone (Test phone): undetermined: documentation incomplete or not declared
 recovery-sheet (Test recovery sheet): undetermined: documentation incomplete or not declared
 email-login -> email: missing phone
 email-recovery -> email: missing recovery-sheet
+To do: add a way into email, which is locked now
 ```
 
 With the phone lost, login is blocked but recovery through the sheet still
 reaches the email account. With only the password manager, both routes are
 blocked and each line names what is missing. The email account is reported as a
 dead end only because its coverage is declared complete; resources with unknown
-coverage are reported as undetermined, not as impossible. The tests exercise other
+coverage are reported as undetermined, not as impossible. The lines that start with `To do`
+say what to add so that one loss does not lock you out. The tests exercise other
 cases, including chains, alternatives, exclusions and cycles.
 
 To run those tests yourself:
@@ -90,6 +93,7 @@ email (Test email): accessible via email-codes
 phone (Test phone): excluded by the scenario
 backup-codes (Test backup codes): available at start
 Blocked routes: none
+To do: add a way into email that survives losing backup-codes
 > quit
 ```
 

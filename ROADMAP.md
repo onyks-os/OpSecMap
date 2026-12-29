@@ -25,6 +25,7 @@ release-date commitment; proposed work beyond these milestones is tracked in
 - Weak points before a loss: what else each loss would cost, also for things
   kept together, and recovery routes that go in a circle.
 - Recovery plans: the steps back in after a loss, in order.
+- A checklist of what to add so that one loss does not lock anyone out.
 - Automated checks for the implemented domain invariants.
 
 ## Desktop app
@@ -33,6 +34,7 @@ release-date commitment; proposed work beyond these milestones is tracked in
   a role, drag to connect, right-click for the rest, templates to start from.
 - Scenarios evaluated as you change them, with each status in color, icon and
   text.
+- Guided examples of the most common ways to be locked out.
 - An emergency sheet to print, with the steps to take after each loss.
 - Encrypted save and open, plain JSON and SVG export, undo and redo, search,
   and keyboard shortcuts.

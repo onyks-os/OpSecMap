@@ -23,6 +23,7 @@ Map how your accounts depend on each other, and see what you can still reach aft
 
 - **Map your accounts and devices** as resources, and the ways into each one as routes. A route can need several things at once (password manager **and** phone); several routes to the same account are alternatives.
 - **Ask "what if"**: mark what you still have and what you lost, and every resource turns green, red or yellow. A blocked route lists exactly what it is missing.
+- **Get a checklist, not only a graph**: "Add a second way into Email account. Losing Phone locks you out." Plain words, the most urgent first.
 - **Find the weak points** while everything still works: what you would lose together with each thing you have, and recovery routes that go in a circle, such as a recovery email that depends on the account it should recover.
 - **Plan for a stolen bag**: note what is kept together, and see what one theft or fire would really cost.
 - **Print an emergency sheet**: for each thing you could lose, the steps to get back in, readable when the computer is what you lost.
@@ -36,7 +37,7 @@ It describes the routes you wrote down. It does not contact providers or check t
 
 ## Try it
 
-**Desktop app (Linux):** download `opsecmap-app-0.1.0.flatpak` from the [latest release](https://github.com/onyks-os/OpSecMap/releases/latest) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
+**Desktop app (Linux):** download `opsecmap-app-0.1.0.flatpak` from the [latest release](https://github.com/onyks-os/OpSecMap/releases/latest) and follow [Try the desktop app](docs/web/how-to/try-the-desktop-app.md). Start with the example **You lose your phone**: it takes less than a minute. Ctrl+Z undoes, Ctrl+F finds, right-click does the rest.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/web/assets/app-dark.png">

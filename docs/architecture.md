@@ -222,6 +222,9 @@ These questions are answered from the same rule, before anything is lost:
   their target at hand and not without it, taking every resource that no route
   reaches as available. It is about the map, not a scenario, and as good as the
   map: a way in that is not written down cannot count.
+- `suggestions` turns these answers into things to do: a way into what is locked
+  now, a way out of a circle, a second way into what one loss would lock. It says
+  that a way in is missing, never which provider's procedure to use.
 
 For unsuccessful routes to unresolved, non-excluded targets, the evaluator records
 missing prerequisites. It also records each resource's documentation coverage,

@@ -112,7 +112,7 @@ It refuses, and leaves the current map unchanged, when the file:
 ## Evaluation report
 
 `evaluate` prints the scenario's assumptions, one line per resource in map order,
-then the blocked routes and any warning:
+then the blocked routes, any warning and what to do:
 
 ```text
 Initial: password-store; excluded: none
@@ -122,6 +122,7 @@ phone (Test phone): undetermined: documentation incomplete or not declared
 recovery-sheet (Test recovery sheet): undetermined: documentation incomplete or not declared
 email-login -> email: missing phone
 email-recovery -> email: missing recovery-sheet
+To do: add a way into email, which is locked now
 ```
 
 | Status | Meaning |
@@ -139,6 +140,16 @@ back, so it is no help once access is lost:
 ```text
 Warning: email-reset cannot recover email: it needs recovery-email, which depends on email itself
 ```
+
+The last lines are a checklist, the most urgent first:
+
+| Line | When |
+| :--- | :--- |
+| `To do: add a way into email, which is locked now` | No route works in this scenario. `; it would also open bank` follows if other resources wait for this one. |
+| `To do: add a way into recovery-email that does not need email` | A route goes in a circle through it. |
+| `To do: add a way into email that survives losing phone` | It is accessible, and losing that one thing, or group, is enough to change it. |
+
+With nothing available at the start, only circles are listed.
 
 Blocked routes are listed only for targets that remain unresolved, with the
 prerequisites still missing. `Blocked routes: none` means there are none.
