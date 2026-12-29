@@ -4,8 +4,8 @@
 //! Text rendering of evaluation results. Every function returns text; none prints.
 
 use opsecmap::{
-    circular_routes, BlockedRoute, DependencyMap, Evaluation, Resource, ResourceId, ResourceStatus,
-    Scenario,
+    circular_routes, suggestions, BlockedRoute, DependencyMap, Evaluation, Resource, ResourceId,
+    ResourceStatus, Scenario, Suggestion,
 };
 
 /// Summarizes the scenario's assumptions, such as
@@ -74,9 +74,44 @@ pub(crate) fn circular_route_line(circular: &BlockedRoute) -> String {
     )
 }
 
+/// Says what to add to the map, in one line.
+pub(crate) fn suggestion_line(suggestion: &Suggestion) -> String {
+    match suggestion {
+        Suggestion::AddWay { resource, opens } => {
+            let line = format!(
+                "To do: add a way into {}, which is locked now",
+                resource.as_str()
+            );
+            if opens.is_empty() {
+                line
+            } else {
+                format!("{line}; it would also open {}", id_list(opens))
+            }
+        }
+        Suggestion::BreakCircle { resource, through } => format!(
+            "To do: add a way into {} that does not need {}",
+            id_list(through),
+            resource.as_str()
+        ),
+        Suggestion::AddSpare {
+            resource,
+            losing,
+            groups,
+        } => {
+            let mut causes: Vec<&str> = losing.iter().map(ResourceId::as_str).collect();
+            causes.extend(groups.iter().map(String::as_str));
+            format!(
+                "To do: add a way into {} that survives losing {}",
+                resource.as_str(),
+                causes.join(", or losing ")
+            )
+        }
+    }
+}
+
 /// Returns one line per map resource, in map order, followed by the blocked
-/// routes or `Blocked routes: none`, and a warning for each route that goes
-/// in a circle.
+/// routes or `Blocked routes: none`, a warning for each route that goes in a
+/// circle, and what to do about the weak points.
 pub(crate) fn scenario_report(
     map: &DependencyMap,
     evaluation: &Evaluation,
@@ -93,6 +128,9 @@ pub(crate) fn scenario_report(
         lines.extend(evaluation.blocked_routes().iter().map(blocked_route_line));
     }
     lines.extend(circular_routes(map).iter().map(circular_route_line));
+    // The scenario was evaluated on this map, so its IDs are known.
+    let to_do = suggestions(map, scenario).unwrap_or_default();
+    lines.extend(to_do.iter().map(suggestion_line));
     lines
 }
 
@@ -163,12 +201,18 @@ mod tests {
 
         let lines = report(&map, &["password-store", "phone"], &[]);
         assert_eq!(
-            lines.last().map(String::as_str),
+            lines
+                .iter()
+                .find(|line| line.starts_with("Warning"))
+                .map(String::as_str),
             Some(
                 "Warning: email-recovery cannot recover email: it needs recovery-sheet, \
                  which depends on email itself"
             )
         );
+        assert!(lines.contains(
+            &"To do: add a way into recovery-sheet that does not need email".to_string()
+        ));
     }
 
     #[test]
@@ -196,6 +240,7 @@ mod tests {
                 "phone (Test phone): excluded by the scenario",
                 "recovery-sheet (Test recovery sheet): available at start",
                 "Blocked routes: none",
+                "To do: add a way into email that survives losing recovery-sheet",
             ]
         );
     }
@@ -213,6 +258,7 @@ mod tests {
                 "recovery-sheet (Test recovery sheet): undetermined: documentation incomplete or not declared",
                 "email-login -> email: missing phone",
                 "email-recovery -> email: missing recovery-sheet",
+                "To do: add a way into email, which is locked now",
             ]
         );
     }

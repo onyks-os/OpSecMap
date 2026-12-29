@@ -3,6 +3,7 @@
 //!
 //! Domain model for OpSecMap.
 
+mod advice;
 mod evaluation;
 mod group;
 mod map;
@@ -14,6 +15,7 @@ mod route;
 mod scenario;
 mod weakness;
 
+pub use advice::{suggestions, Suggestion};
 pub use evaluation::{
     AccessEvidence, AccessOrigin, BlockedRoute, Evaluation, EvaluationError, ResourceStatus,
 };

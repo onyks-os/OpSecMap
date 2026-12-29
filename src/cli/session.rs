@@ -332,6 +332,7 @@ mod tests {
                 "phone (Test phone): excluded by the scenario",
                 "recovery-sheet (Test recovery sheet): available at start",
                 "Blocked routes: none",
+                "To do: add a way into email that survives losing recovery-sheet",
             ]
         );
     }
