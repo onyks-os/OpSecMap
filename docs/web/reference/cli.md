@@ -145,7 +145,8 @@ The last lines are a checklist, the most urgent first:
 
 | Line | When |
 | :--- | :--- |
-| `To do: add a way into email, which is locked now` | No route works in this scenario. `; it would also open bank` follows if other resources wait for this one. |
+| `To do: add a way into email, which is locked now` | No route works in this scenario, and coverage is `complete`. `; it would also open bank` follows if other resources wait for this one. |
+| `To do: add a way into email: no documented route works now` | The same, but coverage is `unknown` or `incomplete`: you may have forgotten a route. |
 | `To do: add a way into recovery-email that does not need email` | A route goes in a circle through it. |
 | `To do: add a way into email that survives losing phone` | It is accessible, and losing that one thing, or group, is enough to change it. |
 

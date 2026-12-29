@@ -74,14 +74,20 @@ pub(crate) fn circular_route_line(circular: &BlockedRoute) -> String {
     )
 }
 
-/// Says what to add to the map, in one line.
-pub(crate) fn suggestion_line(suggestion: &Suggestion) -> String {
+/// Says what to add to the map, in one line. A resource is called locked only
+/// if its status is: otherwise a way in may just not be written down.
+pub(crate) fn suggestion_line(
+    suggestion: &Suggestion,
+    evaluation: &Evaluation,
+    scenario: &Scenario,
+) -> String {
     match suggestion {
         Suggestion::AddWay { resource, opens } => {
-            let line = format!(
-                "To do: add a way into {}, which is locked now",
-                resource.as_str()
-            );
+            let why = match evaluation.status(scenario, resource) {
+                ResourceStatus::NotAccessible => ", which is locked now",
+                _ => ": no documented route works now",
+            };
+            let line = format!("To do: add a way into {}{why}", resource.as_str());
             if opens.is_empty() {
                 line
             } else {
@@ -130,7 +136,11 @@ pub(crate) fn scenario_report(
     lines.extend(circular_routes(map).iter().map(circular_route_line));
     // The scenario was evaluated on this map, so its IDs are known.
     let to_do = suggestions(map, scenario).unwrap_or_default();
-    lines.extend(to_do.iter().map(suggestion_line));
+    lines.extend(
+        to_do
+            .iter()
+            .map(|suggestion| suggestion_line(suggestion, evaluation, scenario)),
+    );
     lines
 }
 
@@ -274,6 +284,21 @@ mod tests {
         assert_eq!(
             lines[0],
             "email (Test email): undetermined: documentation incomplete or not declared"
+        );
+    }
+
+    #[test]
+    fn a_resource_that_may_have_other_routes_is_not_called_locked() {
+        let mut map = example_map();
+        let email = ResourceId::new("email".to_string()).expect("valid");
+        map.set_coverage(&email, DocumentationCoverage::Incomplete)
+            .expect("in the map");
+
+        assert_eq!(
+            report(&map, &["password-store"], &[])
+                .last()
+                .map(String::as_str),
+            Some("To do: add a way into email: no documented route works now")
         );
     }
 

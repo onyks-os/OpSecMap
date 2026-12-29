@@ -616,11 +616,21 @@ fn item(ui: &mut Ui, editor: &Editor, suggestion: &Suggestion) {
     });
 }
 
-/// A suggestion in plain words: what to add, and why.
+/// A suggestion in plain words: what to add, and why. "Locked out" is only for
+/// resources whose documentation is complete, as in the result: for the others
+/// a way in may just not be written down.
 fn advice(editor: &Editor, suggestion: &Suggestion) -> (String, String) {
+    let complete = |id: &ResourceId| {
+        let resource = editor.map().find(id);
+        resource.is_some_and(|r| r.coverage() == DocumentationCoverage::Complete)
+    };
     match suggestion {
         Suggestion::AddWay { resource, opens } => {
-            let mut why = "You are locked out of it now.".to_string();
+            let mut why = if complete(resource) {
+                "You are locked out of it now.".to_string()
+            } else {
+                "No way in that you wrote down works now: check if you forgot one.".to_string()
+            };
             if !opens.is_empty() {
                 why.push_str(" It would also bring back ");
                 why.push_str(&editor.labels_of(opens));
@@ -647,12 +657,14 @@ fn advice(editor: &Editor, suggestion: &Suggestion) -> (String, String) {
                 .collect();
             causes.extend(groups.iter().map(|name| format!("all of {name}")));
             let what = format!("Add a second way into {}.", editor.label_of(resource));
+            let effect = if complete(resource) {
+                "locks you out"
+            } else {
+                "closes every way in you wrote down"
+            };
             let why = match causes.as_slice() {
-                [one] => format!("Losing {one} locks you out."),
-                _ => format!(
-                    "Losing any one of these locks you out: {}.",
-                    causes.join(", ")
-                ),
+                [one] => format!("Losing {one} {effect}."),
+                _ => format!("Losing any one of these {effect}: {}.", causes.join(", ")),
             };
             (what, why)
         }
@@ -740,7 +752,7 @@ fn losses(ui: &mut Ui, editor: &Editor) {
 
 #[cfg(test)]
 mod tests {
-    use opsecmap::{ResourceStatus, RouteId};
+    use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId};
 
     use super::describe;
     use crate::editor::Editor;
@@ -861,6 +873,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used)]
     fn the_checklist_names_what_to_add_and_why() {
         let lines = |editor: &Editor| -> Vec<String> {
             let to_do = editor.suggestions().iter();
@@ -882,6 +895,26 @@ mod tests {
               bring back Bank account."
                 .to_string()
         ));
+        // Not all the ways in are written down: the result is not a clear no.
+        for (role, line) in [
+            (
+                crate::editor::Role::Excluded,
+                "Add another way into Email account. No way in that you wrote down works now: \
+                 check if you forgot one. It would also bring back Bank account.",
+            ),
+            (
+                crate::editor::Role::Initial,
+                "Add a second way into Email account. Losing Phone closes every way in you wrote \
+                 down.",
+            ),
+        ] {
+            let email = ResourceId::new("email".to_string()).expect("valid");
+            editor
+                .set_coverage(&email, DocumentationCoverage::Incomplete)
+                .expect("in the example");
+            editor.set_role(&phone, role);
+            assert!(lines(&editor).contains(&line.to_string()), "{line}");
+        }
         editor.open_example(&crate::examples::EXAMPLES[1]);
         assert_eq!(
             lines(&editor)[0],

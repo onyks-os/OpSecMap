@@ -66,8 +66,10 @@ change it as you like.
    dashed outline. Hover over it to read what it is missing.
 6. **What to do**, above the result, is the short answer: a list of what to add,
    in plain words. Here it asks for another way into the email, because losing
-   the recovery sheet would lock you out. An item goes away when the map has
-   what it asks for.
+   the recovery sheet closes every way in you wrote down. An item goes away
+   when the map has what it asks for. The app says "locked out" only for a
+   resource whose **Documentation** you set to *complete*, from its right-click
+   menu: that is you saying that there is no other way in.
 7. Under **If you lost one more thing**, the result lists what else you would
    lose with each thing you still have. Here everything rests on the recovery
    sheet.
