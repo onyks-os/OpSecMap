@@ -11,11 +11,12 @@
 use std::collections::HashMap;
 
 use opsecmap::{
-    circular_routes, group_losses, layout, losses, lost_with, BlockedRoute, DependencyMap,
-    DocumentationCoverage, Evaluation, Group, GroupLoss, Layout, Loss, Resource, ResourceId,
-    ResourceStatus, Route, RouteId, Scenario,
+    circular_routes, from_json_with_scenario, group_losses, layout, losses, lost_with, suggestions,
+    BlockedRoute, DependencyMap, DocumentationCoverage, Evaluation, Group, GroupLoss, Layout, Loss,
+    Resource, ResourceId, ResourceStatus, Route, RouteId, Scenario, Suggestion,
 };
 
+use crate::examples::{Example, Tour};
 use crate::templates::{self, Template};
 
 /// What the scenario assumes about one resource.
@@ -69,6 +70,10 @@ pub struct Editor {
     losses: Vec<Loss>,
     /// The same for the groups of things kept together.
     group_losses: Vec<GroupLoss>,
+    /// What to do about the weak points.
+    suggestions: Vec<Suggestion>,
+    /// The steps of the example on screen, until another map replaces it.
+    tour: Option<Tour>,
     /// The scenario built from the roles, and its evaluation. `Evaluation`
     /// owns its data, so it can live next to the map; only the
     /// `ResourceStatus` values it hands out borrow from it. `None` only if
@@ -121,6 +126,8 @@ impl Editor {
             circular: circular_routes(&map),
             losses: Vec::new(),
             group_losses: Vec::new(),
+            suggestions: Vec::new(),
+            tour: None,
             map,
             roles: HashMap::new(),
             saved_roles: HashMap::new(),
@@ -214,6 +221,12 @@ impl Editor {
     #[must_use]
     pub fn group_losses(&self) -> &[GroupLoss] {
         &self.group_losses
+    }
+
+    /// What to do about the weak points, the most urgent first.
+    #[must_use]
+    pub fn suggestions(&self) -> &[Suggestion] {
+        &self.suggestions
     }
 
     /// What stops being accessible if `id` is lost too.
@@ -330,6 +343,27 @@ impl Editor {
         self.set_roles(scenario.initially_available(), Role::Initial);
         self.set_roles(scenario.excluded(), Role::Excluded);
         self.mark_saved();
+    }
+
+    /// Replaces the map with an example, and starts its steps.
+    pub fn open_example(&mut self, example: &'static Example) {
+        match from_json_with_scenario(example.json) {
+            Ok((map, scenario)) => {
+                self.replace_map(map, &scenario);
+                self.tour = Some(Tour::new(example));
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    /// The example on screen, if its steps are shown.
+    #[must_use]
+    pub fn tour(&self) -> Option<Tour> {
+        self.tour
+    }
+
+    pub fn set_tour(&mut self, tour: Option<Tour>) {
+        self.tour = tour;
     }
 
     /// Changes each time the map is replaced by a new or opened one.
@@ -762,6 +796,11 @@ impl Editor {
             .evaluated
             .as_ref()
             .and_then(|(scenario, _)| group_losses(&self.map, scenario).ok())
+            .unwrap_or_default();
+        self.suggestions = self
+            .evaluated
+            .as_ref()
+            .and_then(|(scenario, _)| suggestions(&self.map, scenario).ok())
             .unwrap_or_default();
     }
 }

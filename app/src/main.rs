@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod editor;
+mod examples;
 mod files;
 mod graph;
 mod panels;
@@ -52,6 +53,9 @@ impl eframe::App for App {
                 self.files.status(ui, &self.editor);
             });
         });
+        if examples::bar(ui, &mut self.editor) {
+            self.files.start_over(&mut self.editor);
+        }
         // Shortcuts wait while a dialog is open or a text field has the
         // keyboard: there Ctrl+Z undoes typing, as egui does by itself.
         if !self.files.busy() && !ui.ctx().text_edit_focused() {

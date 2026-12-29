@@ -19,6 +19,7 @@ use eframe::egui::{
 use opsecmap::{BlockedRoute, DocumentationCoverage, Edge, Layout, Node, ResourceId, RouteId};
 
 use crate::editor::{Editor, Role, RouteState};
+use crate::examples::{Example, EXAMPLES};
 use crate::panels::{coverage_name, describe, role_name};
 use crate::templates::{Template, FEATURED, TEMPLATES};
 use crate::theme::{self, Tone};
@@ -238,6 +239,7 @@ pub enum Action {
     /// Open the name box at a screen position, with a text to start from.
     Name(Named, Pos2, String),
     Template(&'static Template),
+    Example(&'static Example),
     Fit,
 }
 
@@ -483,6 +485,10 @@ impl GraphView {
                 Ok(())
             }
             Action::Template(template) => editor.apply_template(template).map(drop),
+            Action::Example(example) => {
+                editor.open_example(example);
+                Ok(())
+            }
             Action::Fit => {
                 self.canvas.fit(ui);
                 Ok(())
@@ -592,7 +598,25 @@ fn empty_card(ui: &Ui, canvas: Rect, actions: &mut Vec<Action>) {
                 .inner_margin(20)
                 .show(ui, |ui| {
                     ui.set_max_width(460.0);
-                    ui.heading("Start from what you have");
+                    ui.heading("See it in a minute");
+                    ui.label("Two made-up maps that go wrong, and how to fix them.");
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        for example in EXAMPLES {
+                            let text = egui::RichText::new(example.label).strong();
+                            let button = egui::Button::new(text).min_size(vec2(220.0, 34.0));
+                            if ui.add(button).on_hover_text(example.summary).clicked() {
+                                actions.push(Action::Example(example));
+                            }
+                        }
+                    });
+                    ui.add_space(14.0);
+                    ui.heading("Or start from what you have");
+                    ui.colored_label(
+                        theme::tone(ui.visuals(), Tone::Warning),
+                        "⚠ Use made-up names for now, not your real accounts: nobody independent \
+                         has reviewed the encryption yet.",
+                    );
                     ui.label(
                         "Pick an account or a device: it comes with its usual ways in, and \
                          what they need. Rename or remove anything later.",

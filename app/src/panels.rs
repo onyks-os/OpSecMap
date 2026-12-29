@@ -9,7 +9,7 @@
 //! color alone.
 
 use eframe::egui::{self, RichText, Ui};
-use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId};
+use opsecmap::{DocumentationCoverage, ResourceId, ResourceStatus, RouteId, Suggestion};
 
 use crate::editor::{Editor, Role};
 use crate::graph::{self, GraphView};
@@ -189,6 +189,8 @@ fn side(ui: &mut Ui, editor: &mut Editor, forms: &mut Forms) -> bool {
             // The answers first: below the lists nobody would find them.
             if !editor.map().is_empty() {
                 scenario(ui, editor, &mut actions);
+                ui.separator();
+                to_do(ui, editor);
                 ui.separator();
                 result(ui, editor);
                 ui.separator();
@@ -572,6 +574,91 @@ fn scenario(ui: &mut Ui, editor: &Editor, actions: &mut Vec<Action>) {
     }
 }
 
+/// How many things to do are shown before the rest folds.
+const TO_DO_SHOWN: usize = 5;
+
+/// The checklist: what to add so that one loss does not lock anyone out, in
+/// words that need no knowledge of routes or graphs.
+fn to_do(ui: &mut Ui, editor: &Editor) {
+    ui.heading("What to do");
+    let to_do = editor.suggestions();
+    if to_do.is_empty() {
+        ui.label(if editor.losses().is_empty() {
+            "Mark what you have in the scenario above, and this list says what to add."
+        } else {
+            "Nothing: on this map, losing any one thing leaves you a way into everything."
+        });
+        return;
+    }
+    ui.label(
+        "For example printed backup codes, a second security key, or a second device at home.",
+    );
+    let (first, rest) = to_do.split_at(to_do.len().min(TO_DO_SHOWN));
+    for suggestion in first {
+        item(ui, editor, suggestion);
+    }
+    if !rest.is_empty() {
+        ui.collapsing(format!("{} more", rest.len()), |ui| {
+            for suggestion in rest {
+                item(ui, editor, suggestion);
+            }
+        });
+    }
+}
+
+/// One line of the checklist.
+fn item(ui: &mut Ui, editor: &Editor, suggestion: &Suggestion) {
+    let (what, why) = advice(editor, suggestion);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("☐");
+        ui.strong(what);
+        ui.label(why);
+    });
+}
+
+/// A suggestion in plain words: what to add, and why.
+fn advice(editor: &Editor, suggestion: &Suggestion) -> (String, String) {
+    match suggestion {
+        Suggestion::AddWay { resource, opens } => {
+            let mut why = "You are locked out of it now.".to_string();
+            if !opens.is_empty() {
+                why.push_str(" It would also bring back ");
+                why.push_str(&editor.labels_of(opens));
+                why.push('.');
+            }
+            let what = format!("Add another way into {}.", editor.label_of(resource));
+            (what, why)
+        }
+        Suggestion::BreakCircle { resource, through } => {
+            let (through, resource) = (editor.labels_of(through), editor.label_of(resource));
+            (
+                format!("Add a way into {through} that does not need {resource}."),
+                format!("Lose {resource}, and each waits for the other."),
+            )
+        }
+        Suggestion::AddSpare {
+            resource,
+            losing,
+            groups,
+        } => {
+            let mut causes: Vec<String> = losing
+                .iter()
+                .map(|id| editor.label_of(id).to_string())
+                .collect();
+            causes.extend(groups.iter().map(|name| format!("all of {name}")));
+            let what = format!("Add a second way into {}.", editor.label_of(resource));
+            let why = match causes.as_slice() {
+                [one] => format!("Losing {one} locks you out."),
+                _ => format!(
+                    "Losing any one of these locks you out: {}.",
+                    causes.join(", ")
+                ),
+            };
+            (what, why)
+        }
+    }
+}
+
 fn result(ui: &mut Ui, editor: &Editor) {
     ui.heading("Result");
     for resource in editor.map().resources() {
@@ -773,6 +860,36 @@ mod tests {
         assert!(same(zoom(true, vec![]), chosen), "the user's zoom is kept");
     }
 
+    #[test]
+    fn the_checklist_names_what_to_add_and_why() {
+        let lines = |editor: &Editor| -> Vec<String> {
+            let to_do = editor.suggestions().iter();
+            to_do
+                .map(|s| super::advice(editor, s))
+                .map(|(what, why)| format!("{what} {why}"))
+                .collect()
+        };
+        let mut editor = Editor::default();
+        assert_eq!(lines(&editor), Vec::<String>::new());
+        editor.open_example(&crate::examples::EXAMPLES[0]);
+        assert!(lines(&editor).contains(
+            &"Add a second way into Email account. Losing Phone locks you out.".to_string()
+        ));
+        let phone = editor.map().resources()[0].id().clone();
+        editor.set_role(&phone, crate::editor::Role::Excluded);
+        assert!(lines(&editor).contains(
+            &"Add another way into Email account. You are locked out of it now. It would also \
+              bring back Bank account."
+                .to_string()
+        ));
+        editor.open_example(&crate::examples::EXAMPLES[1]);
+        assert_eq!(
+            lines(&editor)[0],
+            "Add a way into Recovery email that does not need Main email. Lose Main email, and \
+             each waits for the other."
+        );
+    }
+
     /// The icons must exist in the fonts the app ships: a missing glyph is
     /// drawn as an empty box, and the status would be told by color alone.
     #[test]
@@ -794,7 +911,7 @@ mod tests {
                 let icon = describe(status, &Editor::default()).0;
                 assert!(fonts.has_glyphs(&font, icon), "no glyph for {icon}");
             }
-            for other in ["⚠", "⛶", "−", "•", "⏴", "⏵"] {
+            for other in ["⚠", "⛶", "−", "•", "⏴", "⏵", "☐"] {
                 assert!(fonts.has_glyphs(&font, other), "no glyph for {other}");
             }
         });

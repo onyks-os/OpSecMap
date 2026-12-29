@@ -1,0 +1,20 @@
+{
+  "format": "opsecmap-map",
+  "version": 2,
+  "resources": [
+    { "id": "phone", "label": "Phone", "coverage": "complete" },
+    { "id": "email-password", "label": "Email password (memorized)", "coverage": "complete" },
+    { "id": "bank-password", "label": "Bank password (memorized)", "coverage": "complete" },
+    { "id": "authenticator", "label": "Authenticator app", "coverage": "complete" },
+    { "id": "email", "label": "Email account", "coverage": "complete" },
+    { "id": "bank", "label": "Bank account", "coverage": "complete" }
+  ],
+  "routes": [
+    { "id": "open-authenticator", "label": "Open the app on the phone", "target": "authenticator", "prerequisites": ["phone"] },
+    { "id": "email-app", "label": "Open the email app on the phone", "target": "email", "prerequisites": ["phone"] },
+    { "id": "email-login", "label": "Sign in with password and code", "target": "email", "prerequisites": ["email-password", "authenticator"] },
+    { "id": "bank-login", "label": "Sign in and confirm by email", "target": "bank", "prerequisites": ["bank-password", "email"] }
+  ],
+  "groups": [],
+  "scenario": { "available": ["phone", "email-password", "bank-password"], "lost": [] }
+}

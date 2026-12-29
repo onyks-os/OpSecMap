@@ -20,6 +20,7 @@ use opsecmap::{
 use zeroize::Zeroizing;
 
 use crate::editor::Editor;
+use crate::examples::{Example, EXAMPLES};
 use crate::secret::SecretText;
 
 /// What to do once the user agrees to drop unsaved changes.
@@ -27,6 +28,7 @@ use crate::secret::SecretText;
 enum Replace {
     New,
     Open,
+    Example(&'static Example),
     /// Close the window.
     Close,
 }
@@ -209,6 +211,17 @@ impl Files {
             {
                 self.ask_replace(editor, Replace::Open);
             }
+            ui.menu_button("Open an example", |ui| {
+                for example in EXAMPLES {
+                    if ui
+                        .button(example.label)
+                        .on_hover_text(example.summary)
+                        .clicked()
+                    {
+                        self.ask_replace(editor, Replace::Example(example));
+                    }
+                }
+            });
             if ui
                 .add(egui::Button::new("Save encrypted…").shortcut_text(save))
                 .clicked()
@@ -233,6 +246,11 @@ impl Files {
                 self.pick_sheet(editor);
             }
         });
+    }
+
+    /// A new map instead of the one on screen, as the File menu's item.
+    pub fn start_over(&mut self, editor: &mut Editor) {
+        self.ask_replace(editor, Replace::New);
     }
 
     /// A dialog is open: the window's shortcuts wait until it closes.
@@ -394,6 +412,10 @@ impl Files {
                 if let Some(path) = map_filter(rfd::FileDialog::new()).pick_file() {
                     self.open(editor, &path);
                 }
+            }
+            Replace::Example(example) => {
+                editor.open_example(example);
+                self.notice = None;
             }
             // Only `confirm` closes the window: it needs the context.
             Replace::Close => {}
@@ -560,6 +582,13 @@ fn save_dialog(
         .show(ctx, |ui| {
             ui.heading(format!("Save to {}", file_name(path)));
             ui.label("Choose a password. Without it the map cannot be opened again.");
+            ui.label(
+                RichText::new(
+                    "⚠ Nobody independent has reviewed the encryption yet: save made-up maps \
+                     only.",
+                )
+                .strong(),
+            );
             egui::Grid::new("save-passwords")
                 .num_columns(2)
                 .show(ui, |ui| {

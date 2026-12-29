@@ -1,0 +1,17 @@
+{
+  "format": "opsecmap-map",
+  "version": 2,
+  "resources": [
+    { "id": "phone", "label": "Phone", "coverage": "complete" },
+    { "id": "email-password", "label": "Email password (memorized)", "coverage": "complete" },
+    { "id": "email", "label": "Main email", "coverage": "complete" },
+    { "id": "recovery-email", "label": "Recovery email", "coverage": "complete" }
+  ],
+  "routes": [
+    { "id": "email-login", "label": "Sign in with password and SMS code", "target": "email", "prerequisites": ["email-password", "phone"] },
+    { "id": "email-reset", "label": "Reset link to the recovery email", "target": "email", "prerequisites": ["recovery-email"] },
+    { "id": "recovery-reset", "label": "Reset link to the main email", "target": "recovery-email", "prerequisites": ["email"] }
+  ],
+  "groups": [],
+  "scenario": { "available": ["phone", "email-password"], "lost": [] }
+}
