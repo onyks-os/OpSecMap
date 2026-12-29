@@ -89,6 +89,19 @@ keyboard: type only a name, and the app makes the ID, showing it in grey
 before you add; for a route, choosing what it reaches and what it needs is
 enough, and the name is made from them. Type an ID only to choose your own.
 
+Many people under stress write to customer support. To see whether that would
+help, right-click an account, then **Customer support** › **Add as a way in**.
+The new resource means "support accepts that it is me", and starts with one way
+to prove it, an ID document. Change it to what they really ask for: if they
+call the number you lost, or write to the account you want back, the map shows
+it. Mark it as lost to see what happens if they refuse. If one company runs two
+of your accounts, drag from its support to the other account too.
+
+Add it only if you know they do this. Many free services do not, and a way in
+that does not exist makes the map look safer than it is. The map also does not
+say who else could convince them: it is about what you lose, not about
+attackers.
+
 A mistake is never final: **Edit** › **Undo** (Ctrl+Z) takes back the last
 change to the map, up to the last 100, and **Redo** (Ctrl+Y or
 Ctrl+Shift+Z) does it again. Adding a template is one change, whatever it

@@ -238,6 +238,8 @@ pub enum Action {
     RemoveRoute(RouteId),
     /// Open the name box at a screen position, with a text to start from.
     Name(Named, Pos2, String),
+    /// Adds the account's customer support as a way in.
+    AddSupport(ResourceId),
     Template(&'static Template),
     Example(&'static Example),
     Fit,
@@ -484,6 +486,7 @@ impl GraphView {
                 });
                 Ok(())
             }
+            Action::AddSupport(account) => editor.add_support(&account),
             Action::Template(template) => editor.apply_template(template).map(drop),
             Action::Example(example) => {
                 editor.open_example(example);
@@ -817,6 +820,7 @@ fn resource_response(
                 }
             }
         });
+        support_menu(ui, id, actions);
         ui.separator();
         if ui
             .add(egui::Button::new("Remove").shortcut_text("Del"))
@@ -840,6 +844,21 @@ fn resource_response(
             }
         });
     }
+}
+
+/// Customer support as a way in. The words come before the button: a support
+/// that would not really help makes a map look safer than it is.
+fn support_menu(ui: &mut Ui, id: &ResourceId, actions: &mut Vec<Action>) {
+    ui.menu_button("Customer support", |ui| {
+        ui.set_max_width(260.0);
+        ui.label(
+            "Only if you know that they give access back, and what they ask for. It starts \
+             with an ID document: change it to what they really ask.",
+        );
+        if ui.button("Add as a way in").clicked() {
+            actions.push(Action::AddSupport(id.clone()));
+        }
+    });
 }
 
 fn route_response(

@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What to do**, in the app: a checklist in plain words of what to add so that
   one loss does not lock you out. `evaluate` prints it as `To do` lines. In the
   library: `suggestions`.
+- **Customer support** as a way in, from the right click on an account: its own
+  resource, so that you can write what they ask for and see what happens if they
+  refuse.
 - The start screen and the save dialog also say that the encryption has no
   independent review yet, and to use made-up maps only.
 - **Export emergency sheet…**, in the app: a page to print that says, for each

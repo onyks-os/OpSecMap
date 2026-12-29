@@ -581,6 +581,48 @@ impl Editor {
         Ok(added)
     }
 
+    /// Adds the customer support of `account` as a way into it: a resource
+    /// that stands for "support accepts that it is me", reached with an ID
+    /// document until the user writes what they really ask for.
+    ///
+    /// Each account has its own, because one company's support cannot open
+    /// another's account. It is a resource and not only a route so that the
+    /// scenario can say that support refused.
+    pub fn add_support(&mut self, account: &ResourceId) -> Outcome {
+        const ID_DOCUMENT: &str = "id-document";
+        let label = format!("Support for {}", self.label_of(account));
+        let support = resource_id(&format!("{}-support", account.as_str()))?;
+        if self.map.find(&support).is_some() {
+            return self.refuse(format!("{} is already in the map", support.as_str()));
+        }
+        let reset = self.route_id_for(&format!("{}-reset", support.as_str()));
+        let identity = self.route_id_for(&format!("{}-identity", support.as_str()));
+        let document = resource_id(ID_DOCUMENT)?;
+        self.change(|map| {
+            let resource = Resource::new(support.clone(), label).map_err(|e| e.to_string())?;
+            map.insert(resource).map_err(|e| e.to_string())?;
+            let mut routes = vec![(reset, "Support gives access back", account, &support)];
+            // An ID document that needed its own support would go in a circle.
+            if *account != document {
+                if map.find(&document).is_none() {
+                    let name = templates::find(ID_DOCUMENT).map_or(ID_DOCUMENT, |t| t.label);
+                    let resource = Resource::new(document.clone(), name.to_string())
+                        .map_err(|e| e.to_string())?;
+                    map.insert(resource).map_err(|e| e.to_string())?;
+                }
+                let label = "Prove who you are with an ID";
+                routes.push((identity, label, &support, &document));
+            }
+            for (id, label, target, need) in routes {
+                let id = RouteId::new(id).map_err(|e| e.to_string())?;
+                let route = Route::new(id, label.to_string(), target.clone(), vec![need.clone()])
+                    .map_err(|e| e.to_string())?;
+                map.insert_route(route).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
     /// Changes the label of a resource; its ID stays.
     pub fn rename(&mut self, id: &ResourceId, label: &str) -> Outcome {
         self.change(|map| map.rename(id, label.to_string()).map_err(|e| e.to_string()))
@@ -1328,6 +1370,58 @@ mod tests {
             together.error().is_some(),
             "the last ones were already there"
         );
+    }
+
+    #[test]
+    fn support_opens_only_its_account_and_can_refuse() {
+        let mut editor = Editor::default();
+        for account in ["bank", "email"] {
+            editor.add_resource(account, account).expect("added");
+        }
+        editor.add_support(&id("bank")).expect("added");
+        let open = |editor: &Editor, name: &str| {
+            matches!(editor.status(&id(name)), ResourceStatus::AccessibleVia(_))
+        };
+        assert!(!open(&editor, "bank"), "the ID is not assumed to be there");
+
+        editor.set_role(&id("id-document"), Role::Initial);
+        assert!(open(&editor, "bank"));
+        assert!(!open(&editor, "email"), "the bank cannot open the email");
+        editor.set_role(&id("bank-support"), Role::Excluded);
+        assert!(!open(&editor, "bank"), "support refused");
+
+        // The email has its own support, and shares the one ID document.
+        let resources = editor.map().resources().len();
+        editor.add_support(&id("email")).expect("added");
+        assert_eq!(editor.map().resources().len(), resources + 1);
+        assert!(open(&editor, "email"));
+        assert_eq!(editor.circular(), []);
+    }
+
+    #[test]
+    fn support_is_added_once_and_undone_at_once() {
+        let mut editor = Editor::default();
+        editor.add_resource("bank", "Test bank").expect("added");
+        editor.add_support(&id("bank")).expect("added");
+        assert_eq!(
+            editor.label_of(&id("bank-support")),
+            "Support for Test bank"
+        );
+        let (resources, routes) = (editor.map().resources().len(), editor.map().routes().len());
+        assert_eq!((resources, routes), (3, 2));
+        assert!(editor.add_support(&id("bank")).is_err());
+        assert_eq!(editor.map().routes().len(), routes, "nothing added twice");
+        editor.undo();
+        assert_eq!(editor.map().resources().len(), 1);
+        assert!(editor.map().routes().is_empty());
+
+        // An ID document cannot prove who you are to get itself back.
+        let mut editor = Editor::default();
+        editor
+            .add_resource("id-document", "Test ID")
+            .expect("added");
+        editor.add_support(&id("id-document")).expect("added");
+        assert_eq!(editor.circular(), []);
     }
 
     #[test]
